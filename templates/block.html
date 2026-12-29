@@ -20,6 +20,12 @@
     <tr><th>Confirmations</th><td>{{ "{:,}".format(confirmations) }}</td></tr>
     <tr><th>Timestamp</th><td><span class="ts" data-ts="{{ block.time }}">{{ block.time }}</span></td></tr>
     <tr><th>Transactions</th><td>{{ block.tx | length }}</td></tr>
+    <tr><th>Mined By</th><td>{% if miner %}<a href="/address/{{ miner }}" class="mono">{{ miner }}</a>{% else %}<span class="muted">unknown</span>{% endif %}</td></tr>
+    {% if stats %}
+    <tr><th>Block Reward</th><td class="accent">{{ (stats.subsidy + stats.totalfee) | nyc }} NYC</td></tr>
+    <tr><th>Fees</th><td>{{ stats.totalfee | nyc }} NYC</td></tr>
+    <tr><th>Amount Sent</th><td>{{ stats.total_out | nyc }} NYC <span class="muted">(includes change)</span></td></tr>
+    {% endif %}
     <tr><th>Size</th><td>{{ "%.2f kB"|format(block.size / 1024) }} ({{ "{:,}".format(block.size) }} bytes)</td></tr>
     <tr><th>Weight</th><td>{{ "{:,}".format(block.weight | default(0)) }}</td></tr>
     <tr><th>Version</th><td class="mono">{{ "0x%08x"|format(block.version) }}</td></tr>

@@ -9,6 +9,10 @@ from config import settings
 _session: aiohttp.ClientSession | None = None
 _lock = asyncio.Lock()
 
+# The node queues 16 requests by default and refuses the rest, for Electrum and
+# Rosetta too. With two workers, six each leaves them room.
+MAX_CONNECTIONS = 6
+
 # Parse credentials from RPC URL (http://user:pass@host:port/)
 _parsed = urlparse(settings.RPC_URL)
 _rpc_url = urlunparse(_parsed._replace(
@@ -26,7 +30,9 @@ async def get_session() -> aiohttp.ClientSession:
         async with _lock:
             if _session is None or _session.closed:
                 timeout = aiohttp.ClientTimeout(total=30)
-                _session = aiohttp.ClientSession(timeout=timeout, headers=_rpc_auth_header)
+                _session = aiohttp.ClientSession(
+                    timeout=timeout, headers=_rpc_auth_header,
+                    connector=aiohttp.TCPConnector(limit=MAX_CONNECTIONS))
     return _session
 
 
@@ -43,11 +49,17 @@ class RPCError(Exception):
         super().__init__(f"RPC error {code}: {message}")
 
 
-async def call(method: str, *params: Any) -> Any:
+async def _post(payload: Any) -> Any:
     session = await get_session()
-    payload = {"jsonrpc": "1.0", "id": 1, "method": method, "params": list(params)}
     async with session.post(_rpc_url, json=payload) as resp:
-        data = await resp.json(content_type=None)
+        try:
+            return await resp.json(content_type=None)
+        except ValueError as e:  # plain text, e.g. "Work queue depth exceeded"
+            raise RPCError(-1, f"nycd is not answering (HTTP {resp.status})") from e
+
+
+async def call(method: str, *params: Any) -> Any:
+    data = await _post({"jsonrpc": "1.0", "id": 1, "method": method, "params": list(params)})
     if not data:
         raise RPCError(-1, "Empty response from nycd")
     if data.get("error"):
@@ -56,19 +68,19 @@ async def call(method: str, *params: Any) -> Any:
     return data["result"]
 
 
-async def batch(calls: list[tuple[str, list]]) -> list[Any]:
-    """Send a batch of RPC calls and return results in order."""
-    session = await get_session()
+async def batch(calls: list[tuple[str, list]], skip_errors: bool = False) -> list[Any]:
+    """Results in order. An item's error raises, or gives None with skip_errors."""
     payload = [
         {"jsonrpc": "1.0", "id": i, "method": m, "params": p}
         for i, (m, p) in enumerate(calls)
     ]
-    async with session.post(_rpc_url, json=payload) as resp:
-        data = await resp.json(content_type=None)
+    data = await _post(payload)
+    if not isinstance(data, list):
+        raise RPCError(-1, "nycd did not accept the batch")
     data.sort(key=lambda x: x["id"])
     results = []
     for item in data:
-        if item.get("error"):
+        if item.get("error") and not skip_errors:
             err = item["error"]
             raise RPCError(err.get("code", -1), err.get("message", "unknown"))
         results.append(item["result"])

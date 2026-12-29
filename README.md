@@ -13,6 +13,9 @@ network nodes, mining statistics, a rich list, OP_RETURN data and market data.
   `txindex=1` and its RPC port reachable from this machine only.
 - An ElectrumX server for NYC, used for address history.
 
+Each worker sends the node at most six requests at a time, so page visits cannot fill
+its request queue, which Electrum and Rosetta share.
+
 ## Build the index
 
 The index holds exact balances, OP_RETURN data and recent block history. Starting

@@ -1,16 +1,14 @@
 """Address detail page — balance + transaction history."""
-import asyncio
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import HTMLResponse
 
 from clients import rpc
-from db.chain import address_script
+from db.chain import address_script, script_address
 from db.indexer import get_indexed_balance
 from pages import clamp, templates
+from txview import address_changes
 from clients.electrumx import (
-    get_balance,
-    get_history,
-    get_unspent,
+    get_address,
     ElectrumXError,
     ElectrumXUnavailable,
 )
@@ -24,7 +22,7 @@ MAX_UTXOS_SHOWN = 100
 @router.get("/address/{address}", response_class=HTMLResponse)
 async def address_detail(request: Request, address: str, page: int = 1):
     try:
-        address_script(address)
+        script = address_script(address)
     except ValueError:
         raise HTTPException(status_code=400, detail="This is not a valid NewYorkCoin address")
 
@@ -37,12 +35,7 @@ async def address_detail(request: Request, address: str, page: int = 1):
     unspent: list[dict] = []
 
     try:
-        bal, hist, unsp = await asyncio.gather(
-            get_balance(address),
-            get_history(address),
-            get_unspent(address),
-            return_exceptions=True,
-        )
+        bal, hist, unsp = await get_address(address)
         # Very busy addresses can exceed ElectrumX's history limit. The balance is
         # still correct, so show it rather than failing the whole page.
         if isinstance(hist, ElectrumXError):
@@ -84,12 +77,14 @@ async def address_detail(request: Request, address: str, page: int = 1):
     page = clamp(page, total_pages)
     # Paginate history
     start = (page - 1) * PAGE_SIZE
-    page_history = history[start: start + PAGE_SIZE]
+    # ElectrumX lists the oldest first and the unconfirmed last.
+    page_history = history[::-1][start: start + PAGE_SIZE]
+    changes = await address_changes([h["tx_hash"] for h in page_history], script_address(script))
 
     # Enrich history with block timestamps
     enriched = []
     for item in page_history:
-        entry = dict(item)
+        entry = {**item, "change_sat": changes.get(item["tx_hash"])}
         if item.get("height", 0) > 0:
             try:
                 bh = await rpc.getblockhash(item["height"])
