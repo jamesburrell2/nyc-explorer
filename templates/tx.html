@@ -73,7 +73,14 @@
         {% if addrs %}
         <a href="/address/{{ addrs[0] }}" class="mono">{{ addrs[0] }}</a>
         {% else %}
+        {% set data = vout.scriptPubKey.hex | op_return %}
+        {% if data %}
+        <span class="badge">OP_RETURN</span> <span class="muted">{{ data.size }} bytes</span>
+        {% if data.text %}<div class="op-data">{{ data.text }}</div>{% endif %}
+        <div class="op-data mono muted">{{ data.hex }}</div>
+        {% else %}
         <span class="mono muted">{{ vout.scriptPubKey.type | default('nonstandard') }}</span>
+        {% endif %}
         {% endif %}
       </div>
       <div class="io-value accent">{{ "%.8f"|format(vout.value) }} NYC</div>

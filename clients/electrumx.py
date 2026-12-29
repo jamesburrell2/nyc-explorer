@@ -11,44 +11,14 @@ import asyncio
 import hashlib
 import json
 import ssl
-import struct
-from base64 import b64decode
 from typing import Any
 
 from config import settings
-
-# ── Base58 / scripthash helpers ──────────────────────────────────────────────
-
-_B58_ALPHABET = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-
-
-def _b58decode(s: str) -> bytes:
-    n = 0
-    for char in s.encode():
-        n = n * 58 + _B58_ALPHABET.index(char)
-    result = n.to_bytes(25, "big")
-    payload, checksum = result[:-4], result[-4:]
-    h = hashlib.sha256(hashlib.sha256(payload).digest()).digest()
-    if h[:4] != checksum:
-        raise ValueError("Bad base58check checksum")
-    return payload  # version_byte(1) + hash160(20)
-
+from db.chain import address_script
 
 def address_to_scripthash(address: str) -> str:
-    """Convert a NYC base58check address to an ElectrumX scripthash hex."""
-    payload = _b58decode(address)
-    version = payload[0]
-    hash160 = payload[1:21]
-
-    if version in (60, 48, 0):  # P2PKH: NYC=60, LTC=48, BTC=0
-        script = bytes([0x76, 0xa9, 0x14]) + hash160 + bytes([0x88, 0xac])
-    elif version in (22, 5, 50):  # P2SH: NYC=22, BTC=5, LTC=50
-        script = bytes([0xa9, 0x14]) + hash160 + bytes([0x87])
-    else:
-        raise ValueError(f"Unsupported address version byte: {version}")
-
-    digest = hashlib.sha256(script).digest()
-    return digest[::-1].hex()  # ElectrumX uses reversed SHA256
+    """Convert an address to ElectrumX's script hash. Raises ValueError if invalid."""
+    return hashlib.sha256(address_script(address)).digest()[::-1].hex()
 
 
 # ── Client ───────────────────────────────────────────────────────────────────

@@ -19,7 +19,7 @@
           <th>Address</th>
           <th>Balance (NYC)</th>
           <th>% of Supply</th>
-          <th>Transactions</th>
+          <th>Unspent Outputs</th>
         </tr>
       </thead>
       <tbody>
@@ -27,18 +27,18 @@
         <tr>
           <td class="muted">{{ e.rank }}</td>
           <td><a href="/address/{{ e.address }}" class="mono">{{ e.address }}</a></td>
-          <td class="accent">{{ "{:,.8f}".format(e.balance_nyc) }}</td>
+          <td class="accent">{{ e.balance_sat | nyc }}</td>
           <td>
             <div class="bar-wrap">
               <div class="bar" style="width:{{ [e.pct * 10, 100] | min }}%"></div>
               <span>{{ "%.6f%%"|format(e.pct) }}</span>
             </div>
           </td>
-          <td>{{ "{:,}".format(e.tx_count) }}</td>
+          <td>{{ e.coins | fmt_num }}</td>
         </tr>
         {% else %}
         <tr><td colspan="5" class="muted center">
-          No data yet — indexer is building the UTXO database.
+          No data yet — the index is still being built.
         </td></tr>
         {% endfor %}
       </tbody>

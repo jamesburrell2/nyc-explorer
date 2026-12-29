@@ -1,7 +1,6 @@
 """JSON API endpoints — for external integrations and AJAX."""
 import asyncio
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import JSONResponse
 
 from clients import rpc
 from clients.electrumx import (
@@ -10,7 +9,11 @@ from clients.electrumx import (
     ElectrumXError,
     ElectrumXUnavailable,
 )
-from db.indexer import get_indexer_status, get_rich_list
+from db.chain import address_script
+from db.indexer import get_indexer_status, get_rich_list, search_op_returns
+from pages import clamp, is_hash
+from routers.network import known_nodes
+from routers.op_return import MAX_PAGE, query_problem
 
 router = APIRouter(prefix="/api")
 
@@ -34,13 +37,22 @@ async def stats():
     }
 
 
+def _check_address(address: str) -> None:
+    try:
+        address_script(address)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid address")
+
+
 @router.get("/block/{identifier}")
 async def api_block(identifier: str):
     try:
-        if identifier.isdigit():
+        if identifier.isascii() and identifier.isdigit() and len(identifier) < 10:
             block = await rpc.getblock(int(identifier), 1)
-        else:
+        elif is_hash(identifier):
             block = await rpc.getblock(identifier, 1)
+        else:
+            raise HTTPException(status_code=400, detail="Invalid block height or hash")
         return block
     except rpc.RPCError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -48,6 +60,8 @@ async def api_block(identifier: str):
 
 @router.get("/tx/{txid}")
 async def api_tx(txid: str):
+    if not is_hash(txid):
+        raise HTTPException(status_code=400, detail="Invalid txid")
     try:
         return await rpc.getrawtransaction(txid, verbose=True)
     except rpc.RPCError as e:
@@ -56,6 +70,7 @@ async def api_tx(txid: str):
 
 @router.get("/address/{address}/balance")
 async def api_balance(address: str):
+    _check_address(address)
     try:
         bal = await get_balance(address)
         return {"address": address, "confirmed": bal["confirmed"], "unconfirmed": bal["unconfirmed"]}
@@ -76,6 +91,7 @@ async def api_balance(address: str):
 
 @router.get("/address/{address}/history")
 async def api_history(address: str):
+    _check_address(address)
     try:
         history = await get_history(address)
         return {"address": address, "history": history}
@@ -90,9 +106,22 @@ async def api_history(address: str):
 
 @router.get("/richlist")
 async def api_richlist(limit: int = 100):
-    if limit > 500:
-        limit = 500
     return await get_rich_list(limit)
+
+
+@router.get("/nodes")
+async def api_nodes():
+    return await known_nodes()
+
+
+@router.get("/op-return")
+async def api_op_return(q: str = "", limit: int = 25, page: int = 1):
+    q = q.strip()
+    problem = query_problem(q)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    limit = clamp(limit, 100)
+    return await search_op_returns(q, limit, (clamp(page, MAX_PAGE) - 1) * limit)
 
 
 @router.get("/indexer/status")

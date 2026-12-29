@@ -2,12 +2,11 @@
 import asyncio
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 
 from clients import rpc
+from pages import templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="templates")
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -19,10 +18,8 @@ async def home(request: Request):
         rpc.getlatest_blocks(10),
     )
     return templates.TemplateResponse(
-        "index.html",
-        {
-            "request": request,
-            "blockchain": blockchain,
+        request, "index.html",
+        {"blockchain": blockchain,
             "mining": mining,
             "mempool": mempool,
             "blocks": blocks,

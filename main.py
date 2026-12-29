@@ -3,48 +3,47 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
+import aiohttp
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
 
-from clients import rpc as rpc_client
 from clients import electrumx as electrumx_client
-from db.database import init_schema, close_db
-from db.indexer import run_indexer
-from db.crawler import run_crawler
-from routers import home, blocks, transactions, addresses, network, richlist, markets, search, api
+from clients import rpc as rpc_client
 from config import settings
+from db.crawler import run_crawler
+from db.database import close_db, init_schema
+from db.indexer import run_indexer
+from db.leader import wait_for_leadership
+from pages import templates
+from routers import (addresses, api, blocks, home, markets, network, op_return,
+                     richlist, search, transactions)
 
 logging.basicConfig(level=logging.DEBUG if settings.DEBUG else logging.INFO,
                     format="%(asctime)s %(levelname)s %(name)s — %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("nyc-explorer")
 
-_indexer_task: asyncio.Task | None = None
-_crawler_task: asyncio.Task | None = None
+
+async def _background() -> None:
+    lock = await wait_for_leadership()
+    logger.info("This worker runs the indexer and the crawler")
+    try:
+        await asyncio.gather(run_indexer(), run_crawler())
+    finally:
+        lock.close()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _indexer_task
     logger.info("Starting NYC Explorer")
-    await init_schema()
-    _indexer_task = asyncio.create_task(run_indexer(), name="utxo-indexer")
-    _crawler_task = asyncio.create_task(run_crawler(), name="p2p-crawler")
+    await asyncio.to_thread(init_schema)
+    task = asyncio.create_task(_background(), name="background")
     yield
     logger.info("Shutting down NYC Explorer")
-    if _indexer_task:
-        _indexer_task.cancel()
-        try:
-            await _indexer_task
-        except asyncio.CancelledError:
-            pass
-    if _crawler_task:
-        _crawler_task.cancel()
-        try:
-            await _crawler_task
-        except asyncio.CancelledError:
-            pass
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
     await rpc_client.close_session()
     await electrumx_client.close_client()
     await close_db()
@@ -59,7 +58,6 @@ app = FastAPI(
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-templates = Jinja2Templates(directory="templates")
 
 # ── Routers ──────────────────────────────────────────────────────────────────
 app.include_router(home.router)
@@ -67,30 +65,64 @@ app.include_router(blocks.router)
 app.include_router(transactions.router)
 app.include_router(addresses.router)
 app.include_router(network.router)
+app.include_router(op_return.router)
 app.include_router(richlist.router)
 app.include_router(markets.router)
 app.include_router(search.router)
 app.include_router(api.router)
 
 
+# ── Middleware ────────────────────────────────────────────────────────────────
+class HeadAndHeaders:
+    """Answer HEAD like GET (the server drops the body) and add security headers."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+        if scope["method"] == "HEAD":
+            scope = {**scope, "method": "GET"}
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                message["headers"] = [*message.get("headers", []),
+                                      (b"x-content-type-options", b"nosniff"),
+                                      (b"x-frame-options", b"SAMEORIGIN"),
+                                      (b"referrer-policy", b"strict-origin-when-cross-origin")]
+            await send(message)
+
+        await self.inner(scope, receive, send_with_headers)
+
+
+app.add_middleware(HeadAndHeaders)
+
+
 # ── Error handlers ────────────────────────────────────────────────────────────
-@app.exception_handler(404)
-async def not_found(request: Request, exc):
-    return templates.TemplateResponse(
-        "404.html",
-        {"request": request, "detail": "Page not found"},
-        status_code=404,
-    )
+def _error(request: Request, status: int, detail: str):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"detail": detail}, status_code=status)
+    return templates.TemplateResponse(request, "404.html", {"detail": detail, "status": status}, status_code=status)
 
 
-@app.exception_handler(500)
-async def server_error(request: Request, exc):
-    logger.exception("Unhandled 500: %s", exc)
-    return templates.TemplateResponse(
-        "404.html",
-        {"request": request, "detail": "Internal server error — please try again."},
-        status_code=500,
-    )
+@app.exception_handler(HTTPException)
+async def http_error(request: Request, exc: HTTPException):
+    detail = "Page not found" if exc.detail == "Not Found" else str(exc.detail)
+    return _error(request, exc.status_code, detail)
+
+
+@app.exception_handler(rpc_client.RPCError)
+@app.exception_handler(aiohttp.ClientError)
+@app.exception_handler(asyncio.TimeoutError)
+async def node_unavailable(request: Request, exc: Exception):
+    logger.warning("Node unavailable: %s", type(exc).__name__)
+    return _error(request, 503, "The NewYorkCoin node is busy or restarting. Please try again in a minute.")
+
+
+@app.exception_handler(Exception)
+async def server_error(request: Request, exc: Exception):
+    return _error(request, 500, "Internal server error — please try again.")
 
 
 if __name__ == "__main__":

@@ -36,26 +36,24 @@
   </div>
 </section>
 
-<!-- Client sub-versions -->
+<!-- Client versions -->
 <section class="panel">
-  {% if crawled_subver_list %}
   <div class="panel-header">
     <h2>Network Client Versions</h2>
-    <span class="muted" style="font-size:.8rem">{{ crawled_nodes | length }} known node{{ 's' if crawled_nodes | length != 1 else '' }}</span>
+    <span class="muted" style="font-size:.8rem">{{ nodes | length }} nodes seen in 24 hours, {{ online }} online now</span>
   </div>
   <div class="table-wrap">
     <table class="data-table">
       <thead><tr><th>Sub-version</th><th>Count</th><th>Network Share</th></tr></thead>
       <tbody>
-        {% set total_crawled = crawled_nodes | length %}
-        {% for sv, cnt in crawled_subver_list %}
+        {% for sv, cnt in versions %}
         <tr>
           <td class="mono">{{ sv }}</td>
           <td>{{ cnt }}</td>
           <td>
             <div class="bar-wrap">
-              <div class="bar" style="width:{{ (cnt / total_crawled * 100)|round(1) }}%"></div>
-              <span>{{ "%.1f%%"|format(cnt / total_crawled * 100) }}</span>
+              <div class="bar" style="width:{{ (cnt / nodes | length * 100) | round(1) }}%"></div>
+              <span>{{ "%.1f%%" | format(cnt / nodes | length * 100) }}</span>
             </div>
           </td>
         </tr>
@@ -63,38 +61,17 @@
       </tbody>
     </table>
   </div>
-  {% else %}
-  <div class="panel-header"><h2>Client Versions (direct peers)</h2></div>
-  <div class="table-wrap">
-    <table class="data-table">
-      <thead><tr><th>Sub-version</th><th>Count</th><th>Network Share</th></tr></thead>
-      <tbody>
-        {% set total_peers = peers | length %}
-        {% for sv, cnt in subver_list %}
-        <tr>
-          <td class="mono">{{ sv }}</td>
-          <td>{{ cnt }}</td>
-          <td>
-            <div class="bar-wrap">
-              <div class="bar" style="width:{{ (cnt / total_peers * 100)|round(1) }}%"></div>
-              <span>{{ "%.1f%%"|format(cnt / total_peers * 100) }}</span>
-            </div>
-          </td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% endif %}
 </section>
 
-<!-- Global peer map -->
-{% if map_peers or my_geo %}
+<!-- Global node map -->
+{% if map_nodes %}
 <section class="panel" style="overflow:hidden">
   <div class="panel-header">
     <h2>Global Node Map</h2>
     <span class="muted" style="font-size:.8rem">
-      {% if map_crawled %}{{ map_crawled | length }} known node{{ 's' if map_crawled | length != 1 else '' }}{% else %}{{ map_peers | length }} geo-located peer{{ 's' if map_peers | length != 1 else '' }}{% endif %}
+      <span style="color:#00dc82">&#9679;</span> accepts connections
+      <span style="color:#56bcec">&#9679;</span> behind a firewall
+      <span style="color:#8a94a6">&#9679;</span> offline now
     </span>
   </div>
   <div id="peerMap" style="height:400px"></div>
@@ -124,33 +101,33 @@
   </div>
 </section>
 
-<!-- Known Network Nodes -->
-{% if crawled_nodes %}
+<!-- Known network nodes -->
 <section class="panel">
   <div class="panel-header">
     <h2>Known Network Nodes</h2>
-    <span class="muted" style="font-size:.8rem">{{ crawled_nodes | length }} node{{ 's' if crawled_nodes | length != 1 else '' }} discovered by P2P crawler</span>
+    <span class="muted" style="font-size:.8rem">Seen in the last 24 hours</span>
   </div>
   <div class="table-wrap">
     <table class="data-table">
-      <thead>
-        <tr><th>IP : Port</th><th>Sub-version</th><th>Protocol</th><th>Height</th><th>Last Seen</th></tr>
-      </thead>
+      <thead><tr><th>Address</th><th>Status</th><th>Sub-version</th><th>Protocol</th><th>Height</th><th>Last Seen</th></tr></thead>
       <tbody>
-        {% for n in crawled_nodes %}
+        {% for n in nodes %}
         <tr>
-          <td class="mono">{{ n.ip }}:{{ n.port }}</td>
-          <td class="mono" style="font-size:.78rem">{{ n.subversion | default('—') }}</td>
-          <td>{{ n.protocol if n.protocol else '—' }}</td>
-          <td>{{ n.height | fmt_num if n.height else '—' }}</td>
-          <td class="muted" style="font-size:.78rem">{{ n.last_seen | ago if n.last_seen else 'pending' }}</td>
+          <td class="mono">{{ n.ip }}{% if n.listening %}:{{ n.port }}{% endif %}</td>
+          <td>{% if not n.online %}<span class="badge badge-warn">Offline</span>{% elif n.listening %}<span class="badge badge-green">Accepts connections</span>{% else %}<span class="badge">Behind a firewall</span>{% endif %}</td>
+          <td class="mono" style="font-size:.78rem">{{ n.subversion }}</td>
+          <td>{{ n.protocol or '—' }}</td>
+          <td>{{ n.height | fmt_num if n.height > 0 else '—' }}</td>
+          <td class="muted" style="font-size:.78rem">{{ n.last_seen | ago }}</td>
         </tr>
+        {% else %}
+        <tr><td colspan="6" class="muted center">No nodes seen yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  <p class="muted" style="padding:.75rem 1rem;font-size:.8rem">Nodes behind a firewall can only be seen while they are connected to our own node, so the network may be larger than this list.</p>
 </section>
-{% endif %}
 
 <!-- Hashrate / Difficulty chart -->
 {% if diff_history %}
@@ -167,10 +144,11 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
 // ── Peer Map ──────────────────────────────────────────────────────────────────
-const mapPeers    = {{ map_peers    | tojson }};
-const mapCrawled  = {{ map_crawled  | tojson }};
-const myGeo       = {{ my_geo       | tojson }};
-const myIp        = {{ my_ip        | tojson }};
+const mapNodes = {{ map_nodes | tojson }};
+
+// Nodes choose their own version text, so everything shown is escaped.
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
+  ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 (function() {
   const mapEl = document.getElementById('peerMap');
@@ -191,11 +169,11 @@ const myIp        = {{ my_ip        | tojson }};
   document.head.appendChild(s);
 
   const map = L.map('peerMap', { zoomControl: true, attributionControl: false });
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
-    subdomains: 'abcd',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   }).addTo(map);
-  L.control.attribution({ prefix: '© CartoDB · © OSM' }).addTo(map);
+  L.control.attribution({ prefix: false }).addTo(map);
 
   const makeIcon = (color, size) => L.divIcon({
     className: '',
@@ -207,57 +185,20 @@ const myIp        = {{ my_ip        | tojson }};
 
   const bounds = [];
 
-  // Our node
-  if (myGeo && myGeo.lat && myGeo.lon) {
-    L.marker([myGeo.lat, myGeo.lon], { icon: makeIcon('#009EDC', 16), zIndexOffset: 1000 })
+  mapNodes.forEach(n => {
+    const color = !n.online ? '#8a94a6' : n.listening ? '#00dc82' : '#56bcec';
+    const status = !n.online ? 'Offline now' : n.listening ? 'Accepts connections' : 'Behind a firewall';
+    const peer = n.peer ? ', connected to our node' : '';
+    L.marker([n.lat, n.lon], { icon: makeIcon(color, 11) })
       .addTo(map)
       .bindPopup(
-        `<b style="color:#009EDC">&#9679; Your Node</b><br>` +
-        `<code>${myIp}:17020</code><br>` +
-        `${myGeo.city ? myGeo.city + ', ' : ''}${myGeo.country || ''}`
+        `<b style="color:${color}">${status}${peer}</b><br>` +
+        `<code>${esc(n.ip)}</code><br>` +
+        `${esc([n.city, n.country].filter(Boolean).join(', '))}<br>` +
+        `<span style="color:#5889b0;font-size:.75rem">${esc(n.isp)}</span><br>` +
+        `<span style="color:#5889b0;font-size:.72rem">${esc(n.subversion)}, block ${esc(n.height)}</span>`
       );
-    bounds.push([myGeo.lat, myGeo.lon]);
-  }
-
-  // Peers
-  mapPeers.forEach(p => {
-    const color = p.inbound ? '#56bcec' : '#00dc82';
-    L.marker([p.lat, p.lon], { icon: makeIcon(color, 11) })
-      .addTo(map)
-      .bindPopup(
-        `<b style="color:${color}">${p.inbound ? '&#8592; Inbound' : '&#8594; Outbound'}</b><br>` +
-        `<code>${p.addr}</code><br>` +
-        `${p.city ? p.city + ', ' : ''}${p.country}<br>` +
-        `<span style="color:#5889b0;font-size:.75rem">${p.isp}</span><br>` +
-        `<span style="color:#5889b0;font-size:.72rem">${p.subver}</span>`
-      );
-    bounds.push([p.lat, p.lon]);
-    // Connection line from our node
-    if (myGeo && myGeo.lat && myGeo.lon) {
-      L.polyline(
-        [[myGeo.lat, myGeo.lon], [p.lat, p.lon]],
-        { color, weight: 1.5, opacity: 0.45, dashArray: p.inbound ? '5 5' : null }
-      ).addTo(map);
-    }
-  });
-
-  // Crawled / discovered nodes (amber markers, no connection lines)
-  mapCrawled.forEach(n => {
-    const alreadyDirect = mapPeers.some(p => p.ip === n.ip);
-    const color = '#f5a623';
-    const marker = L.marker([n.lat, n.lon], { icon: makeIcon(color, alreadyDirect ? 0 : 9), zIndexOffset: 500 });
-    if (!alreadyDirect) {
-      marker.addTo(map)
-        .bindPopup(
-          <b style="color:">&#9675; Known Node</b><br> +
-          <code>:</code><br> +
-          ${n.city ? n.city + ', ' : ''}<br> +
-          <span style="color:#5889b0;font-size:.75rem"></span><br> +
-          <span style="color:#5889b0;font-size:.72rem"></span><br> +
-          <span style="color:#5889b0;font-size:.72rem">Height: </span>
-        );
-      bounds.push([n.lat, n.lon]);
-    }
+    bounds.push([n.lat, n.lon]);
   });
 
   if (bounds.length > 1) {

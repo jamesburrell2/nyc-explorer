@@ -3,13 +3,12 @@ import asyncio
 import time
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 import httpx
 
 from config import settings
+from pages import templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="templates")
 
 _cache: dict = {}
 _cache_time: float = 0.0
@@ -60,10 +59,8 @@ async def _fetch_market_data() -> dict:
 async def markets(request: Request):
     data = await _fetch_market_data()
     return templates.TemplateResponse(
-        "markets.html",
-        {
-            "request": request,
-            "coin": data.get("coin"),
+        request, "markets.html",
+        {"coin": data.get("coin"),
             "chart": data.get("chart") or [],
             "market_error": data.get("error"),
         },

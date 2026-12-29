@@ -1,17 +1,16 @@
 """Transaction detail page."""
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import HTMLResponse
-from fastapi.templating import Jinja2Templates
 
 from clients import rpc
+from pages import is_hash, templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="templates")
 
 
 @router.get("/tx/{txid}", response_class=HTMLResponse)
 async def tx_detail(request: Request, txid: str):
-    if len(txid) != 64 or not all(c in "0123456789abcdefABCDEF" for c in txid):
+    if not is_hash(txid):
         raise HTTPException(status_code=400, detail="Invalid txid")
     try:
         tx = await rpc.getrawtransaction(txid, verbose=True)
@@ -59,10 +58,8 @@ async def tx_detail(request: Request, txid: str):
     fee = round(total_in - total_out, 8) if not is_coinbase and total_in > 0 else 0.0
 
     return templates.TemplateResponse(
-        "tx.html",
-        {
-            "request": request,
-            "tx": tx,
+        request, "tx.html",
+        {"tx": tx,
             "block": block,
             "confirmations": confirmations,
             "total_in": total_in,
