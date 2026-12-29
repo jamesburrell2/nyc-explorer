@@ -1,44 +1,42 @@
-"""Search router — dispatches to block/tx/address."""
+"""Search router — dispatches to block, transaction, address or OP_RETURN data."""
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, HTMLResponse
-from fastapi.templating import Jinja2Templates
 
 from clients import rpc
+from db.chain import address_script
+from pages import is_hash, templates
 
 router = APIRouter()
-templates = Jinja2Templates(directory="templates")
+
+
+async def _exists(method: str, *params) -> bool:
+    try:
+        await rpc.call(method, *params)
+        return True
+    except rpc.RPCError:
+        return False
 
 
 @router.get("/search", response_class=HTMLResponse)
-async def search(request: Request, q: str = ""):
+async def search(q: str = ""):
+    """Go to the block, transaction or address; otherwise search OP_RETURN data."""
     q = q.strip()
     if not q:
         return RedirectResponse("/")
-
-    # Block height
-    if q.isdigit():
-        return RedirectResponse(f"/block/{q}")
-
-    # Block hash or txid (64-char hex)
-    if len(q) == 64 and all(c in "0123456789abcdefABCDEF" for c in q.lower()):
-        # Try block first, then tx
-        try:
-            await rpc.getblock(q, 1)
-            return RedirectResponse(f"/block/{q}")
-        except rpc.RPCError:
-            pass
-        return RedirectResponse(f"/tx/{q.lower()}")
-
-    # Address (base58, 25-35 chars)
-    valid_b58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
-    if 25 <= len(q) <= 35 and all(c in valid_b58 for c in q):
+    if q.isascii() and q.isdigit() and len(q) < 10 and int(q) <= await rpc.getblockcount():
+        return RedirectResponse(f"/block/{int(q)}")
+    if is_hash(q):
+        if await _exists("getblockheader", q.lower()):
+            return RedirectResponse(f"/block/{q.lower()}")
+        if await _exists("getrawtransaction", q.lower(), False):
+            return RedirectResponse(f"/tx/{q.lower()}")
+    try:
+        address_script(q)
         return RedirectResponse(f"/address/{q}")
-
-    return templates.TemplateResponse(
-        "404.html",
-        {"request": request, "detail": f"No results found for: {q}"},
-        status_code=404,
-    )
+    except ValueError:
+        return RedirectResponse("/op-return?" + urlencode({"q": q}))
 
 
 @router.get("/extraction", response_class=HTMLResponse)
@@ -60,10 +58,8 @@ async def extraction(request: Request):
     diff_history = [dict(r) for r in reversed(rows)]
 
     return templates.TemplateResponse(
-        "extraction.html",
-        {
-            "request": request,
-            "mining": mining,
+        request, "extraction.html",
+        {"mining": mining,
             "blockchain": blockchain,
             "diff_history": diff_history,
         },

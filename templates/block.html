@@ -60,7 +60,10 @@
         {% for tx in block.tx %}
         <tr>
           <td class="muted">{{ loop.index0 }}</td>
-          <td><a href="/tx/{{ tx.txid }}" class="mono truncate">{{ tx.txid[:40] }}&hellip;</a></td>
+          <td><a href="/tx/{{ tx.txid }}" class="mono truncate">{{ tx.txid[:40] }}&hellip;</a>
+            {% for vout in tx.vout %}{% set data = vout.scriptPubKey.hex | op_return %}
+            {% if data %}<div class="op-data muted">OP_RETURN: {{ data.text or data.hex }}</div>{% endif %}
+            {% endfor %}</td>
           <td>{{ tx.vout | length }}</td>
           <td>{{ "%.8f"|format(tx.vout | sum(attribute='value')) }}</td>
         </tr>

@@ -1,26 +1,26 @@
 """NYC P2P network crawler.
 
 Implements a minimal Bitcoin-protocol handshake to discover and fingerprint
-all reachable nodes on the NewYorkCoin mainnet.
+NewYorkCoin nodes. Like Bitnodes, it asks every node it reaches for more
+addresses until no new ones turn up. Nodes behind a firewall accept no
+connections, so those are only seen while they are connected to our own node.
 
   Magic bytes : 0xc0 c0 c0 c0  (NYC mainnet)
   Protocol    : 70012
   Default port: 17020
 """
 import asyncio
-import fcntl
 import hashlib
 import io
 import ipaddress
 import logging
+import sqlite3
 import struct
 import time
 
-import aiosqlite
-
 from clients import rpc
 from config import settings
-from db.database import get_db
+from db.geo import locate
 
 logger = logging.getLogger("nyc-crawler")
 
@@ -28,19 +28,23 @@ MAGIC           = b"\xc0\xc0\xc0\xc0"
 PROTOCOL_VER    = 70012
 SERVICES        = 0
 DEFAULT_PORT    = 17020
-MY_UA           = b"/nyc-explorer-crawler:1.0/"
+MY_UA           = b"/nyc-explorer-crawler:2.0/"
 CONNECT_TIMEOUT = 6.0
-READ_TIMEOUT    = 8.0
+READ_TIMEOUT    = 12.0
 MAX_CONCURRENT  = 20
 CRAWL_INTERVAL  = 1800
+PEER_INTERVAL   = 60          # firewalled nodes come and go, so look often
 NODE_EXPIRY     = 86400 * 3
+MAX_ADDR_AGE    = 86400 * 30
+MAX_CANDIDATES  = 1000        # per crawl
+MAX_ROUNDS      = 4
 
 
 def _parse_seeds(raw):
     """Parse "ip,ip:port" from CRAWLER_SEEDS, skipping anything unusable."""
     seeds = []
     for item in filter(None, (part.strip() for part in raw.split(","))):
-        ip, _, port = item.partition(":")
+        ip, _, port = item.partition(":")  # IPv4 only
         if _is_routable(ip) and (not port or port.isdigit() and 0 < int(port) < 65536):
             seeds.append((ip, int(port) if port else DEFAULT_PORT))
         else:
@@ -48,20 +52,23 @@ def _parse_seeds(raw):
     return seeds
 
 
-_PRIVATE = [
-    ipaddress.ip_network("10.0.0.0/8"),
-    ipaddress.ip_network("172.16.0.0/12"),
-    ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("127.0.0.0/8"),
-    ipaddress.ip_network("0.0.0.0/8"),
-]
-
 def _is_routable(ip):
     try:
-        a = ipaddress.IPv4Address(ip)
-        return not any(a in n for n in _PRIVATE)
+        a = ipaddress.ip_address(ip)
     except ValueError:
         return False
+    return a.is_global and not a.is_multicast
+
+
+def is_nyc(subversion):
+    """Dogecoin and others share NYC's network magic, so check the client name."""
+    return "newyorkcoin" in subversion.lower()
+
+
+def _clean(subversion):
+    """Peers choose this text freely: keep it short and printable."""
+    return "".join(c for c in subversion if c.isascii() and c.isprintable())[:80]
+
 
 def _checksum(payload):
     return hashlib.sha256(hashlib.sha256(payload).digest()).digest()[:4]
@@ -109,32 +116,29 @@ async def _read_msg(reader, timeout):
     return cmd, payload
 
 def _parse_addr(payload):
-    """Parse ADDR message; only return nodes advertising the standard P2P port.
+    """Parse an ADDR message into (number of entries, usable nodes).
 
-    Nodes behind NAT advertise their ephemeral source port (e.g. 56865) in the
-    ADDR payload rather than a real listen port.  Filtering to DEFAULT_PORT
-    avoids storing thousands of unconnectable ephemeral-port entries.
+    Only nodes on the standard NYC port are kept: the others are ephemeral ports
+    of firewalled nodes, or nodes of other coins that share NYC's network magic.
     """
     buf = io.BytesIO(payload)
     b = buf.read(1)
-    if not b: return []
+    if not b: return 0, []
     n = b[0]
     if n == 0xFD: n = struct.unpack("<H", buf.read(2))[0]
-    elif n == 0xFE: n = struct.unpack("<I", buf.read(4))[0]
-    elif n == 0xFF: n = struct.unpack("<Q", buf.read(8))[0]
+    elif n > 0xFD: return 0, []
     out = []
+    oldest = time.time() - MAX_ADDR_AGE
     for _ in range(min(n, 1000)):
-        buf.read(4); buf.read(8)
-        ipv6 = buf.read(16)
-        pb = buf.read(2)
-        if len(pb) < 2: break
-        port = struct.unpack(">H", pb)[0]
-        if ipv6[:12] == b"\x00"*10 + b"\xff\xff":
-            ip = str(ipaddress.IPv4Address(ipv6[12:]))
-            # Only accept nodes listening on the canonical NYC P2P port.
-            if _is_routable(ip) and port == DEFAULT_PORT:
-                out.append((ip, port))
-    return out
+        entry = buf.read(30)
+        if len(entry) < 30: break
+        seen = struct.unpack("<I", entry[:4])[0]
+        port = struct.unpack(">H", entry[28:])[0]
+        a = ipaddress.IPv6Address(entry[12:28])
+        ip = str(a.ipv4_mapped or a)
+        if port == DEFAULT_PORT and seen > oldest and _is_routable(ip):
+            out.append((ip, port))
+    return n, out
 
 async def _crawl_node(ip, port):
     try:
@@ -166,7 +170,9 @@ async def _crawl_node(ip, port):
                 if ua_b:
                     ua_len = ua_b[0]
                     if ua_len == 0xFD: ua_len = struct.unpack("<H", buf.read(2))[0]
-                    info["subversion"] = buf.read(ua_len).decode(errors="replace")
+                    info["subversion"] = _clean(buf.read(ua_len).decode(errors="replace"))
+                    if not is_nyc(info["subversion"]):
+                        return None
                 hb = buf.read(4)
                 if len(hb) == 4:
                     info["height"] = struct.unpack("<i", hb)[0]
@@ -178,8 +184,12 @@ async def _crawl_node(ip, port):
                 await writer.drain()
                 deadline = time.monotonic() + READ_TIMEOUT
             elif cmd == "addr" and got_verack:
-                info["addrs"] = _parse_addr(payload)
-                break
+                # Nodes announce their own address first; keep reading until the
+                # real answer arrives, which holds more than one entry.
+                count, nodes = _parse_addr(payload)
+                info["addrs"] += nodes
+                if count > 1:
+                    break
             elif cmd == "ping":
                 writer.write(_build_msg("pong", payload))
                 await writer.drain()
@@ -193,163 +203,138 @@ async def _crawl_node(ip, port):
             pass
     return info if info["subversion"] else None
 
-async def _upsert_node(db, info):
-    await db.execute("""
+def _upsert_node(db, info, listening):
+    """Store a node seen just now. listening is None when we can't tell."""
+    db.execute("""
         INSERT INTO crawled_nodes
-            (ip,port,subversion,protocol,height,services,last_seen,reachable)
-        VALUES (?,?,?,?,?,?,?,1)
+            (ip,port,subversion,protocol,height,services,last_seen,reachable,listening)
+        VALUES (?,?,?,?,?,?,?,1,?)
         ON CONFLICT(ip,port) DO UPDATE SET
             subversion=excluded.subversion, protocol=excluded.protocol,
-            height=excluded.height, services=excluded.services,
-            last_seen=excluded.last_seen, reachable=1
-    """, (info["ip"], info["port"], info["subversion"],
-          info["protocol"], info["height"], info["services"], int(time.time())))
-
-async def _mark_unreachable(db, ip, port):
-    await db.execute(
-        "UPDATE crawled_nodes SET reachable=0 WHERE ip=? AND port=?", (ip, port))
-
-async def _add_candidate(db, ip, port):
-    await db.execute(
-        "INSERT OR IGNORE INTO crawled_nodes"
-        " (ip,port,subversion,protocol,height,services,last_seen,reachable)"
-        " VALUES (?,?,?,0,0,0,0,0)",
-        (ip, port, ""),
-    )
+            height=MAX(height, excluded.height), services=excluded.services,
+            last_seen=excluded.last_seen, reachable=1,
+            listening=COALESCE(?, listening)
+    """, (info["ip"], info["port"], info["subversion"], info["protocol"], info["height"],
+          info["services"], int(time.time()), int(bool(listening)), listening))
 
 
-async def _upsert_from_peerinfo(db):
-    """Pull all connected peers from RPC and upsert into crawled_nodes.
-
-    This captures inbound/NAT nodes that our outbound P2P crawler cannot reach
-    directly; their subversion, height, and services are already known via RPC.
-    Peers are always stored on the canonical port (DEFAULT_PORT=17020) since
-    the ephemeral source port they connected from is not a listen address.
-    """
+def peer_info(p):
+    """Turn a getpeerinfo entry into a node, or None if it isn't an NYC node."""
+    ip = p.get("addr", "").rpartition(":")[0].strip("[]")
+    subversion = _clean(p.get("subver", ""))
+    if not _is_routable(ip) or not is_nyc(subversion):
+        return None
     try:
-        peers = await rpc.getpeerinfo()
-    except Exception as exc:
-        logger.warning("getpeerinfo failed: %s", exc)
-        return 0
-
-    count = 0
-    for p in peers:
-        addr = p.get("addr", "")
-        parts = addr.rsplit(":", 1)
-        if len(parts) != 2:
-            continue
-        try:
-            pip = parts[0].strip("[]")
-            if not _is_routable(pip):
-                continue
-            # RPC returns services as a hex string e.g. "000000000000040d"
-            svc_raw = p.get("services", 0)
-            svc = int(svc_raw, 16) if isinstance(svc_raw, str) else int(svc_raw)
-            info = {
-                "ip":         pip,
-                "port":       DEFAULT_PORT,
-                "subversion": p.get("subver", ""),
-                "protocol":   p.get("version", 0),
-                "height":     p.get("startingheight", 0),
-                "services":   svc,
-            }
-            if info["subversion"]:
-                await _upsert_node(db, info)
-                count += 1
-        except (ValueError, KeyError):
-            pass
-    return count
+        services = int(p.get("services", "0"), 16)
+    except (TypeError, ValueError):
+        services = 0
+    # Inbound peers connect from a random port, so store the standard one.
+    return {"ip": ip, "port": DEFAULT_PORT, "subversion": subversion,
+            "protocol": p.get("version", 0), "services": services,
+            "height": max(p.get("startingheight", 0), p.get("synced_blocks", 0))}
 
 
-_CRAWLER_LOCK_FILE = "/tmp/nyc-explorer-crawler.lock"
+async def _record_peers(db):
+    peers = [(peer_info(p), p.get("inbound", True)) for p in await rpc.getpeerinfo()]
+    online = {info["ip"] for info, _ in peers if info}
+    with db:
+        for info, inbound in peers:
+            if info:
+                _upsert_node(db, info, None if inbound else 1)
+        # Firewalled nodes are only online while connected to us.
+        for (ip,) in db.execute("SELECT ip FROM crawled_nodes WHERE reachable=1 AND listening=0").fetchall():
+            if ip not in online:
+                db.execute("UPDATE crawled_nodes SET reachable=0 WHERE ip=?", (ip,))
+    return online
+
+
+async def _starting_nodes(db):
+    nodes = _parse_seeds(settings.CRAWLER_SEEDS)
+    nodes += [tuple(r) for r in db.execute("SELECT ip,port FROM crawled_nodes")]
+    oldest = time.time() - MAX_ADDR_AGE
+    try:
+        for a in await rpc.call("getnodeaddresses", 0):
+            if a["port"] == DEFAULT_PORT and a["time"] > oldest and _is_routable(a["address"]):
+                nodes.append((a["address"], a["port"]))
+    except rpc.RPCError as exc:
+        logger.warning("getnodeaddresses failed: %s", exc)
+    return list(dict.fromkeys(nodes))
+
+
+async def crawl(db):
+    """Visit every known address, and the ones those nodes tell us about."""
+    sem = asyncio.Semaphore(MAX_CONCURRENT)
+
+    async def visit(ip, port):
+        async with sem:
+            return ip, port, await _crawl_node(ip, port)
+
+    todo, visited, found = await _starting_nodes(db), set(), 0
+    for _ in range(MAX_ROUNDS):
+        todo = [n for n in todo if n not in visited][:MAX_CANDIDATES - len(visited)]
+        if not todo:
+            break
+        visited.update(todo)
+        results = await asyncio.gather(*(visit(*n) for n in todo))
+        todo = []
+        with db:
+            for ip, port, info in results:
+                if info:
+                    found += 1
+                    _upsert_node(db, info, 1)
+                    todo += info["addrs"]
+                else:
+                    db.execute("UPDATE crawled_nodes SET listening=0, reachable=0 WHERE ip=? AND port=?", (ip, port))
+        todo = list(dict.fromkeys(todo))
+    logger.info("Crawl done: %d addresses tried, %d accept connections", len(visited), found)
 
 
 async def run_crawler():
-    """Background asyncio task: continuously crawl the NYC P2P network.
-
-    Uses a file lock so that only one uvicorn worker runs the crawler when
-    --workers > 1 is used.  The other worker(s) exit immediately.
-    """
-    # Elect the single crawler worker via a non-blocking exclusive file lock.
+    """Background task. Runs only in the worker that holds the leader lock."""
+    db = connect(settings.DB_PATH)
+    last_crawl = None
     try:
-        _lock_fd = open(_CRAWLER_LOCK_FILE, "w")
-        fcntl.flock(_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        logger.info("Crawler: another worker holds the lock; this worker will not crawl.")
-        return
+        while True:
+            try:
+                if last_crawl is None or time.monotonic() - last_crawl > CRAWL_INTERVAL:
+                    last_crawl = time.monotonic()
+                    await _record_peers(db)  # so the crawl tries them too
+                    await crawl(db)
+                # After the crawl, so that connected nodes that refuse a second
+                # connection still count as online.
+                await _record_peers(db)
+                with db:
+                    db.execute("DELETE FROM crawled_nodes WHERE last_seen<?", (int(time.time()) - NODE_EXPIRY,))
+                await locate(db, [r[0] for r in db.execute("SELECT ip FROM crawled_nodes")])
+            except Exception:
+                logger.exception("Crawler failed, trying again")
+            await asyncio.sleep(PEER_INTERVAL)
+    finally:
+        db.close()
 
-    logger.info("P2P crawler starting (warm-up 20s)")
-    await asyncio.sleep(20)
 
-    db = await get_db()
-    for ip, port in _parse_seeds(settings.CRAWLER_SEEDS):
-        await _add_candidate(db, ip, port)
-    try:
-        for p in await rpc.getpeerinfo():
-            addr = p.get("addr", "")
-            parts = addr.rsplit(":", 1)
-            if len(parts) == 2:
-                try:
-                    pip = parts[0].strip("[]")
-                    if _is_routable(pip):
-                        await _add_candidate(db, pip, DEFAULT_PORT)
-                except ValueError:
-                    pass
-    except Exception as exc:
-        logger.warning("seed from RPC failed: %s", exc)
-    await db.commit()
+def connect(path):
+    db = sqlite3.connect(path, timeout=30)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript(SCHEMA)
+    return db
 
-    sem = asyncio.Semaphore(MAX_CONCURRENT)
 
-    async def _crawl_and_store(ip, port):
-        async with sem:
-            info = await _crawl_node(ip, port)
-        if info:
-            await _upsert_node(db, info)
-            return info["addrs"]   # list -> reachable via outbound P2P
-        await _mark_unreachable(db, ip, port)
-        return None   # None -> not reachable outbound (fixes reachable counter)
-
-    while True:
-        try:
-            # Phase 1: outbound P2P crawl of all known candidates.
-            async with db.execute("SELECT ip,port FROM crawled_nodes") as cur:
-                candidates = [(r[0], r[1]) for r in await cur.fetchall()]
-            logger.info("Crawler: %d candidates for outbound crawl", len(candidates))
-            known = set(candidates)
-
-            results = await asyncio.gather(
-                *[asyncio.create_task(_crawl_and_store(ip, port))
-                  for ip, port in candidates],
-                return_exceptions=True,
-            )
-            new_count = 0
-            for res in results:
-                if not isinstance(res, list):
-                    continue
-                for new_ip, new_port in res:
-                    if (new_ip, new_port) not in known:
-                        await _add_candidate(db, new_ip, new_port)
-                        known.add((new_ip, new_port))
-                        new_count += 1
-
-            # Phase 2: upsert peers currently connected to our node via RPC.
-            # This runs AFTER the outbound crawl so it has the final say on
-            # reachable=1 — NAT/inbound nodes that we cannot crawl outbound
-            # are correctly shown as active if they are currently connected.
-            peer_count = await _upsert_from_peerinfo(db)
-            if peer_count:
-                logger.info("Crawler: upserted %d peers from getpeerinfo", peer_count)
-
-            cutoff = int(time.time()) - NODE_EXPIRY
-            await db.execute(
-                "DELETE FROM crawled_nodes WHERE last_seen>0 AND last_seen<?", (cutoff,))
-            await db.commit()
-            reachable = sum(1 for r in results if isinstance(r, list))
-            logger.info("Crawler done: %d/%d outbound-reachable, %d new",
-                        reachable, len(candidates), new_count)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            logger.exception("Crawler error: %s", exc)
-        await asyncio.sleep(CRAWL_INTERVAL)
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS crawled_nodes (
+    ip          TEXT NOT NULL,
+    port        INTEGER NOT NULL DEFAULT 17020,
+    subversion  TEXT    NOT NULL DEFAULT '',
+    protocol    INTEGER NOT NULL DEFAULT 0,
+    height      INTEGER NOT NULL DEFAULT 0,
+    services    INTEGER NOT NULL DEFAULT 0,
+    last_seen   INTEGER NOT NULL DEFAULT 0,
+    reachable   INTEGER NOT NULL DEFAULT 0,   -- online at the last check
+    listening   INTEGER NOT NULL DEFAULT 0,   -- accepts connections
+    PRIMARY KEY (ip, port)
+);
+CREATE TABLE IF NOT EXISTS geo_cache (
+    ip TEXT PRIMARY KEY, lat REAL, lon REAL, city TEXT, country TEXT, isp TEXT,
+    fetched_at INTEGER NOT NULL
+);
+"""

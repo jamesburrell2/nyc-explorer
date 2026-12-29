@@ -10,3 +10,6 @@ __pycache__/
 *.bak*
 .vscode/
 .idea/
+.pytest_cache/
+*.dat
+*.jsonl

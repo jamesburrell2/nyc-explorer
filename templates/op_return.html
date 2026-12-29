@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}OP_RETURN Messages{% endblock %}
+{% block content %}
+<h1 class="page-title">OP_RETURN Messages <span class="muted">— data written into the chain</span></h1>
+
+<section class="panel">
+  <form class="op-search" action="/op-return" method="get">
+    <input type="text" name="q" value="{{ q }}" class="search-input" maxlength="200" aria-label="Search OP_RETURN data"
+           placeholder="Search by text (any capitalization) or hex bytes…" spellcheck="false">
+    <button type="submit" class="search-btn">&#128269;</button>
+  </form>
+</section>
+
+{% if problem %}<div class="alert alert-warn">{{ problem }}</div>{% endif %}
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>{% if q %}Matches for “{{ q }}”{% else %}Latest messages{% endif %} <span class="muted">— page {{ page }}</span></h2>
+    <div class="pagination">
+      {% if page > 1 %}<a href="?q={{ q | urlencode }}&amp;page={{ page - 1 }}" class="btn-link">&larr; Newer</a>{% endif %}
+      {% if more %}<a href="?q={{ q | urlencode }}&amp;page={{ page + 1 }}" class="btn-link">Older &rarr;</a>{% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Block</th><th>Time</th><th>Transaction</th><th>Data</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td><a href="/block/{{ r.height }}">{{ r.height | fmt_num }}</a></td>
+          <td class="ts" data-ts="{{ r.time }}">{{ r.time }}</td>
+          <td><a href="/tx/{{ r.txid }}" class="mono">{{ r.txid[:16] }}&hellip;</a></td>
+          <td class="op-data">
+            {% if r.text %}<div>{{ r.text }}</div>{% endif %}
+            <div class="mono muted">{{ r.hex[:160] }}{% if r.hex | length > 160 %}&hellip;{% endif %}</div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted center">No messages found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.ts[data-ts]').forEach(el => {
+  el.textContent = new Date(parseInt(el.dataset.ts) * 1000).toUTCString();
+});
+</script>
+{% endblock %}

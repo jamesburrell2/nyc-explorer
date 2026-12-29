@@ -12,7 +12,6 @@ rsync -az --delete \
   --exclude '*.pyc' \
   --exclude '.env' \
   --exclude 'venv' \
-  --exclude 'deploy' \
   "$(dirname "$0")/../" \
   "${REMOTE}:${DEPLOY_DIR}/"
 

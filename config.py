@@ -21,9 +21,6 @@ class Settings(BaseSettings):
     # CoinGecko
     COINGECKO_COIN_ID: str = "newyorkcoin"
 
-    # Total supply in full coins (for rich list % calc)
-    NETWORK_TOTAL_SUPPLY: float = 144_036_000_000.0
-
     # App
     DEBUG: bool = False
     APP_HOST: str = "127.0.0.1"
@@ -34,7 +31,7 @@ class Settings(BaseSettings):
     CACHE_TTL_NETWORK: int = 60
     CACHE_TTL_MARKETS: int = 300
 
-    model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
+    model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
 
 @lru_cache

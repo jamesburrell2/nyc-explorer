@@ -14,19 +14,19 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/style.css">
+  <link rel="stylesheet" href="{{ css_url }}">
 </head>
 <body>
 
 <header class="site-header">
   <div class="container header-inner">
     <a href="/" class="logo">
-      <img src="/static/img/nyc-logo.svg" alt="NYC" class="logo-img" onerror="this.style.display='none'">
+      <img src="/static/img/nyc-icon.png" alt="NYC" class="logo-img">
       <span class="logo-text">NYC <span class="logo-sub">Explorer</span></span>
     </a>
     <form class="search-form" action="/search" method="get" autocomplete="off">
       <input type="text" name="q" class="search-input"
-             placeholder="Search by block height, block hash, txid or address…"
+             placeholder="Search by block height, block hash, txid, address or OP_RETURN text…"
              spellcheck="false">
       <button type="submit" class="search-btn">&#128269;</button>
     </form>
@@ -34,6 +34,7 @@
       <a href="/">Home</a>
       <a href="/blocks">Blocks</a>
       <a href="/network">Network</a>
+      <a href="/op-return">OP_RETURN</a>
       <a href="/richlist">Rich List</a>
       <a href="/extraction">Extraction</a>
       <a href="/markets">Markets</a>
@@ -56,7 +57,7 @@
   </div>
 </footer>
 
-<script src="/static/js/explorer.js"></script>
+<script src="{{ js_url }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
