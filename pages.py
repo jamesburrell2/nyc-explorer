@@ -1,11 +1,23 @@
 """Shared template setup and input helpers for the page routers."""
+import hashlib
 import time
+from pathlib import Path
 
 from fastapi.templating import Jinja2Templates
 
 from db.chain import data_text, op_return_data
 
 templates = Jinja2Templates(directory="templates")
+
+
+def static_url(path: str) -> str:
+    """A link that changes with the file, because browsers cache it for a week."""
+    digest = hashlib.sha256((Path("static") / path).read_bytes()).hexdigest()[:10]
+    return f"/static/{path}?v={digest}"
+
+
+templates.env.globals["css_url"] = static_url("css/style.css")
+templates.env.globals["js_url"] = static_url("js/explorer.js")
 
 
 def _ago(ts) -> str:
