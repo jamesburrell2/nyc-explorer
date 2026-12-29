@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Extraction / Mining Stats{% endblock %}
+{% block content %}
+<h1 class="page-title">Extraction</h1>
+
+<section class="stats-banner">
+  <div class="stat-card">
+    <div class="stat-label">Current Height</div>
+    <div class="stat-value">{{ "{:,}".format(blockchain.blocks) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Difficulty</div>
+    <div class="stat-value">{{ "%.2f k"|format(mining.difficulty / 1000) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Hashrate</div>
+    <div class="stat-value">
+      {% set hr = mining.networkhashps %}
+      {% if hr >= 1e12 %}{{ "%.3f TH/s"|format(hr/1e12) }}
+      {% elif hr >= 1e9 %}{{ "%.3f GH/s"|format(hr/1e9) }}
+      {% else %}{{ "%.3f MH/s"|format(hr/1e6) }}{% endif %}
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Algorithm</div>
+    <div class="stat-value">Scrypt</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Chain</div>
+    <div class="stat-value">{{ blockchain.chain | upper }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Chain Work</div>
+    <div class="stat-value mono" style="font-size:0.75rem">{{ blockchain.chainwork[:16] }}&hellip;</div>
+  </div>
+</section>
+
+{% if diff_history %}
+<section class="panel">
+  <div class="panel-header"><h2>Difficulty History (last {{ diff_history | length }} blocks)</h2></div>
+  <canvas id="diffChart" height="80"></canvas>
+</section>
+<section class="panel">
+  <div class="panel-header"><h2>Hashrate History (last {{ diff_history | length }} blocks)</h2></div>
+  <canvas id="hrChart" height="80"></canvas>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const history = {{ diff_history | tojson }};
+const labels = history.map(d => d.height);
+
+new Chart(document.getElementById('diffChart'), {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [{
+      label: 'Difficulty',
+      data: history.map(d => d.difficulty),
+      borderColor: '#FFD700',
+      backgroundColor: 'rgba(255,215,0,0.08)',
+      borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: true,
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { labels: { color: '#ccc' } } },
+    scales: {
+      x: { ticks: { color: '#888', maxTicksLimit: 10 }, grid: { color: '#222' } },
+      y: { ticks: { color: '#888' }, grid: { color: '#222' } }
+    }
+  }
+});
+
+new Chart(document.getElementById('hrChart'), {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [{
+      label: 'Hashrate (GH/s)',
+      data: history.map(d => d.hashrate / 1e9),
+      borderColor: '#4fc3f7',
+      backgroundColor: 'rgba(79,195,247,0.08)',
+      borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: true,
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { labels: { color: '#ccc' } } },
+    scales: {
+      x: { ticks: { color: '#888', maxTicksLimit: 10 }, grid: { color: '#222' } },
+      y: { ticks: { color: '#888' }, grid: { color: '#222' } }
+    }
+  }
+});
+</script>
+{% endblock %}

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}NewYorkCoin Block Explorer{% endblock %}
+
+{% block content %}
+<!-- ── Network Stats Banner ─────────────────────────────────────────────── -->
+<section class="stats-banner">
+  <div class="stat-card">
+    <div class="stat-label">Height</div>
+    <div class="stat-value">{{ "{:,}".format(blockchain.blocks) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Difficulty</div>
+    <div class="stat-value">{{ "%.2f k"|format(blockchain.difficulty / 1000) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Hashrate</div>
+    <div class="stat-value">
+      {% set hr = mining.networkhashps %}
+      {% if hr >= 1e12 %}{{ "%.3f TH/s"|format(hr/1e12) }}
+      {% elif hr >= 1e9 %}{{ "%.3f GH/s"|format(hr/1e9) }}
+      {% elif hr >= 1e6 %}{{ "%.3f MH/s"|format(hr/1e6) }}
+      {% else %}{{ "%.0f H/s"|format(hr) }}{% endif %}
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Mempool</div>
+    <div class="stat-value">{{ "{:,}".format(mempool.size) }} tx</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Sync</div>
+    <div class="stat-value">{{ "%.1f%%"|format(blockchain.verificationprogress * 100) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Chain</div>
+    <div class="stat-value">{{ blockchain.chain | upper }}</div>
+  </div>
+</section>
+
+<!-- ── Latest Blocks ───────────────────────────────────────────────────── -->
+<section class="panel">
+  <div class="panel-header">
+    <h2>Latest Blocks</h2>
+    <a href="/blocks" class="btn-link">View all &rarr;</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Height</th>
+          <th>Age</th>
+          <th>Transactions</th>
+          <th>Size</th>
+          <th>Difficulty</th>
+          <th>Hash</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in blocks %}
+        <tr>
+          <td><a href="/block/{{ b.height }}" class="mono accent">{{ "{:,}".format(b.height) }}</a></td>
+          <td class="age" data-ts="{{ b.time }}">{{ b.time }}</td>
+          <td>{{ b.nTx if b.nTx is defined else b.tx|length }}</td>
+          <td>{{ "%.1f kB"|format(b.size / 1024) }}</td>
+          <td>{{ "%.2f k"|format(b.difficulty / 1000) }}</td>
+          <td><a href="/block/{{ b.hash }}" class="mono truncate">{{ b.hash[:24] }}&hellip;</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll('.age[data-ts]').forEach(el => {
+  el.textContent = relativeTime(parseInt(el.dataset.ts));
+});
+</script>
+{% endblock %}

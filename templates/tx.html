@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}TX {{ tx.txid[:16] }}&hellip;{% endblock %}
+{% block content %}
+<div class="detail-header">
+  <h1>Transaction</h1>
+</div>
+<div class="hash-display mono">{{ tx.txid }}</div>
+
+<section class="panel">
+  <table class="kv-table">
+    <tr><th>TXID</th><td class="mono">{{ tx.txid }}</td></tr>
+    {% if block %}
+    <tr><th>Block</th>
+      <td><a href="/block/{{ block.hash }}" class="mono">{{ "{:,}".format(block.height) }}</a>
+          &nbsp;<span class="badge">{{ "{:,}".format(confirmations) }} confirmations</span>
+      </td>
+    </tr>
+    <tr><th>Timestamp</th><td><span class="ts" data-ts="{{ block.time }}">{{ block.time }}</span></td></tr>
+    {% else %}
+    <tr><th>Status</th><td><span class="badge badge-warn">Unconfirmed (mempool)</span></td></tr>
+    {% endif %}
+    <tr><th>Size</th><td>{{ tx.size | default('-') }} bytes{% if tx.vsize %} / {{ tx.vsize }} vbytes{% endif %}</td></tr>
+    <tr><th>Version</th><td>{{ tx.version }}</td></tr>
+    <tr><th>Locktime</th><td>{{ tx.locktime }}</td></tr>
+    {% if not is_coinbase %}
+    <tr><th>Total Input</th><td class="accent">{{ "%.8f"|format(total_in) }} NYC</td></tr>
+    {% endif %}
+    <tr><th>Total Output</th><td class="accent">{{ "%.8f"|format(total_out) }} NYC</td></tr>
+    {% if not is_coinbase %}
+    <tr><th>Fee</th><td>{{ "%.8f"|format(fee) }} NYC</td></tr>
+    {% else %}
+    <tr><th>Type</th><td><span class="badge badge-green">Coinbase</span></td></tr>
+    {% endif %}
+  </table>
+</section>
+
+<div class="tx-io-grid">
+  <!-- Inputs -->
+  <section class="panel">
+    <div class="panel-header"><h2>Inputs <span class="muted">({{ tx.vin | length }})</span></h2></div>
+    {% for vin in tx.vin %}
+    <div class="io-row">
+      {% if 'coinbase' in vin %}
+      <div class="io-address muted">Coinbase (newly generated coins)</div>
+      {% else %}
+      <div class="io-address">
+        {% if vin.prev_address %}
+        <a href="/address/{{ vin.prev_address }}" class="mono">{{ vin.prev_address }}</a>
+        {% else %}
+        <span class="mono muted">{{ vin.txid[:24] }}&hellip;:{{ vin.vout }}</span>
+        {% endif %}
+      </div>
+      <div class="io-value">
+        {% if vin.prev_value is not none %}
+        <span class="accent">{{ "%.8f"|format(vin.prev_value) }} NYC</span>
+        {% endif %}
+      </div>
+      <div class="io-meta muted mono">
+        <a href="/tx/{{ vin.txid }}">{{ vin.txid[:24] }}&hellip;</a>:{{ vin.vout }}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+
+  <!-- Outputs -->
+  <section class="panel">
+    <div class="panel-header"><h2>Outputs <span class="muted">({{ tx.vout | length }})</span></h2></div>
+    {% for vout in tx.vout %}
+    <div class="io-row">
+      {% set addrs = vout.scriptPubKey.get('addresses', None) or ([vout.scriptPubKey.address] if vout.scriptPubKey.address is defined else []) %}
+      <div class="io-address">
+        {% if addrs %}
+        <a href="/address/{{ addrs[0] }}" class="mono">{{ addrs[0] }}</a>
+        {% else %}
+        <span class="mono muted">{{ vout.scriptPubKey.type | default('nonstandard') }}</span>
+        {% endif %}
+      </div>
+      <div class="io-value accent">{{ "%.8f"|format(vout.value) }} NYC</div>
+      <div class="io-meta muted">Output #{{ vout.n }}</div>
+    </div>
+    {% endfor %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.ts[data-ts]').forEach(el => {
+  el.textContent = new Date(parseInt(el.dataset.ts) * 1000).toUTCString();
+});
+</script>
+{% endblock %}

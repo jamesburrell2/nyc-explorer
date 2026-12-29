@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Blocks — Page {{ page }}{% endblock %}
+{% block content %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Blocks <span class="muted">— page {{ page }} of {{ total_pages }}</span></h2>
+    <div class="pagination">
+      {% if page > 1 %}<a href="/blocks?page={{ page - 1 }}" class="btn-link">&larr; Newer</a>{% endif %}
+      {% if page < total_pages %}<a href="/blocks?page={{ page + 1 }}" class="btn-link">Older &rarr;</a>{% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Height</th>
+          <th>Timestamp</th>
+          <th>Transactions</th>
+          <th>Size</th>
+          <th>Weight</th>
+          <th>Difficulty</th>
+          <th>Hash</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in blocks %}
+        <tr>
+          <td><a href="/block/{{ b.height }}" class="mono accent">{{ "{:,}".format(b.height) }}</a></td>
+          <td class="ts" data-ts="{{ b.time }}">{{ b.time }}</td>
+          <td>{{ b.nTx if b.nTx is defined else b.tx|length }}</td>
+          <td>{{ "%.2f kB"|format(b.size / 1024) }}</td>
+          <td>{{ b.weight | default('-') }}</td>
+          <td>{{ "%.2f k"|format(b.difficulty / 1000) }}</td>
+          <td><a href="/block/{{ b.hash }}" class="mono truncate">{{ b.hash[:32] }}&hellip;</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pagination-bottom">
+    {% if page > 1 %}<a href="/blocks?page={{ page - 1 }}" class="btn-link">&larr; Newer</a>{% endif %}
+    <span class="muted">Page {{ page }}</span>
+    {% if page < total_pages %}<a href="/blocks?page={{ page + 1 }}" class="btn-link">Older &rarr;</a>{% endif %}
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.ts[data-ts]').forEach(el => {
+  const d = new Date(parseInt(el.dataset.ts) * 1000);
+  el.textContent = d.toUTCString();
+});
+</script>
+{% endblock %}

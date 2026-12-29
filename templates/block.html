@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Block {{ block.height }}{% endblock %}
+{% block content %}
+<div class="detail-header">
+  <h1>Block <span class="accent">{{ "{:,}".format(block.height) }}</span></h1>
+  <div class="nav-arrows">
+    {% if block.height > 0 %}
+    <a href="/block/{{ block.height - 1 }}" class="btn-link">&larr; Previous</a>
+    {% endif %}
+    {% if block.height < tip %}
+    <a href="/block/{{ block.height + 1 }}" class="btn-link">Next &rarr;</a>
+    {% endif %}
+  </div>
+</div>
+
+<section class="panel">
+  <table class="kv-table">
+    <tr><th>Hash</th><td class="mono">{{ block.hash }}</td></tr>
+    <tr><th>Height</th><td>{{ "{:,}".format(block.height) }}</td></tr>
+    <tr><th>Confirmations</th><td>{{ "{:,}".format(confirmations) }}</td></tr>
+    <tr><th>Timestamp</th><td><span class="ts" data-ts="{{ block.time }}">{{ block.time }}</span></td></tr>
+    <tr><th>Transactions</th><td>{{ block.tx | length }}</td></tr>
+    <tr><th>Size</th><td>{{ "%.2f kB"|format(block.size / 1024) }} ({{ "{:,}".format(block.size) }} bytes)</td></tr>
+    <tr><th>Weight</th><td>{{ "{:,}".format(block.weight | default(0)) }}</td></tr>
+    <tr><th>Version</th><td class="mono">{{ "0x%08x"|format(block.version) }}</td></tr>
+    <tr><th>Merkle Root</th><td class="mono truncate-lg">{{ block.merkleroot }}</td></tr>
+    <tr><th>Bits</th><td class="mono">{{ block.bits }}</td></tr>
+    <tr><th>Difficulty</th><td>{{ "%.6f"|format(block.difficulty) }}</td></tr>
+    <tr><th>Nonce</th><td>{{ block.nonce }}</td></tr>
+    <tr><th>Previous Block</th>
+      <td>
+        {% if block.previousblockhash %}
+        <a href="/block/{{ block.previousblockhash }}" class="mono truncate-lg">{{ block.previousblockhash }}</a>
+        {% else %}<span class="muted">genesis</span>{% endif %}
+      </td>
+    </tr>
+    {% if block.nextblockhash %}
+    <tr><th>Next Block</th>
+      <td><a href="/block/{{ block.nextblockhash }}" class="mono truncate-lg">{{ block.nextblockhash }}</a></td>
+    </tr>
+    {% endif %}
+  </table>
+</section>
+
+<section class="panel">
+  <div class="panel-header">
+    <h2>Transactions <span class="muted">({{ block.tx | length }})</span></h2>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>TXID</th>
+          <th>Outputs</th>
+          <th>Total Value (NYC)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tx in block.tx %}
+        <tr>
+          <td class="muted">{{ loop.index0 }}</td>
+          <td><a href="/tx/{{ tx.txid }}" class="mono truncate">{{ tx.txid[:40] }}&hellip;</a></td>
+          <td>{{ tx.vout | length }}</td>
+          <td>{{ "%.8f"|format(tx.vout | sum(attribute='value')) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.ts[data-ts]').forEach(el => {
+  el.textContent = new Date(parseInt(el.dataset.ts) * 1000).toUTCString();
+});
+</script>
+{% endblock %}

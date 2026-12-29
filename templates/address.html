@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Address {{ address[:12] }}&hellip;{% endblock %}
+{% block content %}
+{% if not electrumx_available %}
+<div class="alert alert-warn">
+  ElectrumX is currently unavailable — balance shown from UTXO scan (history limited).
+</div>
+{% endif %}
+{% if history_too_large %}
+<div class="alert alert-info">
+  This address has too many transactions to list here. Its balance is current.
+</div>
+{% endif %}
+
+<div class="detail-header">
+  <h1>Address</h1>
+</div>
+<div class="hash-display mono">{{ address }}</div>
+
+<section class="panel">
+  <div class="stats-banner stats-banner--sm">
+    <div class="stat-card">
+      <div class="stat-label">Confirmed Balance</div>
+      <div class="stat-value accent">{{ "%.8f"|format(balance_confirmed) }} NYC</div>
+    </div>
+    {% if balance_unconfirmed != 0 %}
+    <div class="stat-card">
+      <div class="stat-label">Unconfirmed</div>
+      <div class="stat-value">{{ "%.8f"|format(balance_unconfirmed) }} NYC</div>
+    </div>
+    {% endif %}
+    <div class="stat-card">
+      <div class="stat-label">Transactions</div>
+      <div class="stat-value">{% if history_too_large %}Too many to list{% elif not electrumx_available %}Unavailable{% else %}{{ "{:,}".format(total_tx) }}{% endif %}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">UTXOs</div>
+      <div class="stat-value">{% if utxos_unavailable %}Unavailable{% else %}{{ "{:,}".format(total_utxos) }}{% endif %}</div>
+    </div>
+  </div>
+</section>
+
+{% if history %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Transactions <span class="muted">({{ total_tx }})</span></h2>
+    <div class="pagination">
+      {% if page > 1 %}<a href="?page={{ page - 1 }}" class="btn-link">&larr;</a>{% endif %}
+      <span class="muted">{{ page }} / {{ total_pages }}</span>
+      {% if page < total_pages %}<a href="?page={{ page + 1 }}" class="btn-link">&rarr;</a>{% endif %}
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>TXID</th><th>Height</th><th>Time</th></tr>
+      </thead>
+      <tbody>
+        {% for h in history %}
+        <tr>
+          <td><a href="/tx/{{ h.tx_hash }}" class="mono truncate">{{ h.tx_hash[:40] }}&hellip;</a></td>
+          <td>
+            {% if h.height > 0 %}
+            <a href="/block/{{ h.height }}">{{ "{:,}".format(h.height) }}</a>
+            {% else %}<span class="badge badge-warn">Unconfirmed</span>{% endif %}
+          </td>
+          <td>
+            {% if h.time %}
+            <span class="ts" data-ts="{{ h.time }}">{{ h.time }}</span>
+            {% else %}&mdash;{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if unspent %}
+<section class="panel">
+  <div class="panel-header"><h2>Unspent Outputs (UTXOs){% if total_utxos > unspent | length %} <span class="muted">showing {{ unspent | length }} of {{ "{:,}".format(total_utxos) }}</span>{% endif %}</h2></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>TXID</th><th>Output</th><th>Value (NYC)</th><th>Height</th></tr>
+      </thead>
+      <tbody>
+        {% for u in unspent %}
+        <tr>
+          <td><a href="/tx/{{ u.tx_hash }}" class="mono truncate">{{ u.tx_hash[:40] }}&hellip;</a></td>
+          <td>{{ u.tx_pos }}</td>
+          <td class="accent">{{ "%.8f"|format(u.value / 1e8) }}</td>
+          <td>{% if u.height > 0 %}<a href="/block/{{ u.height }}">{{ u.height }}</a>{% else %}<span class="muted">mempool</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.ts[data-ts]').forEach(el => {
+  el.textContent = new Date(parseInt(el.dataset.ts) * 1000).toUTCString();
+});
+</script>
+{% endblock %}

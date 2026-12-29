@@ -1,0 +1,304 @@
+{% extends "base.html" %}
+{% block title %}Network{% endblock %}
+{% block content %}
+<h1 class="page-title">Network</h1>
+
+<!-- Stats row -->
+<section class="stats-banner">
+  <div class="stat-card">
+    <div class="stat-label">Connections</div>
+    <div class="stat-value">{{ netinfo.connections }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Inbound</div>
+    <div class="stat-value">{{ netinfo.connections_in | default('-') }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Outbound</div>
+    <div class="stat-value">{{ netinfo.connections_out | default('-') }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Hashrate</div>
+    <div class="stat-value">
+      {% set hr = mining.networkhashps %}
+      {% if hr >= 1e12 %}{{ "%.3f TH/s"|format(hr/1e12) }}
+      {% elif hr >= 1e9 %}{{ "%.3f GH/s"|format(hr/1e9) }}
+      {% else %}{{ "%.3f MH/s"|format(hr/1e6) }}{% endif %}
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Difficulty</div>
+    <div class="stat-value">{{ "%.2f k"|format(mining.difficulty / 1000) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Protocol</div>
+    <div class="stat-value">{{ netinfo.protocolversion }}</div>
+  </div>
+</section>
+
+<!-- Client sub-versions -->
+<section class="panel">
+  {% if crawled_subver_list %}
+  <div class="panel-header">
+    <h2>Network Client Versions</h2>
+    <span class="muted" style="font-size:.8rem">{{ crawled_nodes | length }} known node{{ 's' if crawled_nodes | length != 1 else '' }}</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Sub-version</th><th>Count</th><th>Network Share</th></tr></thead>
+      <tbody>
+        {% set total_crawled = crawled_nodes | length %}
+        {% for sv, cnt in crawled_subver_list %}
+        <tr>
+          <td class="mono">{{ sv }}</td>
+          <td>{{ cnt }}</td>
+          <td>
+            <div class="bar-wrap">
+              <div class="bar" style="width:{{ (cnt / total_crawled * 100)|round(1) }}%"></div>
+              <span>{{ "%.1f%%"|format(cnt / total_crawled * 100) }}</span>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="panel-header"><h2>Client Versions (direct peers)</h2></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Sub-version</th><th>Count</th><th>Network Share</th></tr></thead>
+      <tbody>
+        {% set total_peers = peers | length %}
+        {% for sv, cnt in subver_list %}
+        <tr>
+          <td class="mono">{{ sv }}</td>
+          <td>{{ cnt }}</td>
+          <td>
+            <div class="bar-wrap">
+              <div class="bar" style="width:{{ (cnt / total_peers * 100)|round(1) }}%"></div>
+              <span>{{ "%.1f%%"|format(cnt / total_peers * 100) }}</span>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+<!-- Global peer map -->
+{% if map_peers or my_geo %}
+<section class="panel" style="overflow:hidden">
+  <div class="panel-header">
+    <h2>Global Node Map</h2>
+    <span class="muted" style="font-size:.8rem">
+      {% if map_crawled %}{{ map_crawled | length }} known node{{ 's' if map_crawled | length != 1 else '' }}{% else %}{{ map_peers | length }} geo-located peer{{ 's' if map_peers | length != 1 else '' }}{% endif %}
+    </span>
+  </div>
+  <div id="peerMap" style="height:400px"></div>
+</section>
+{% endif %}
+
+<!-- Live peer list -->
+<section class="panel">
+  <div class="panel-header"><h2>Connected Peers</h2></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Address</th><th>Direction</th><th>Sub-version</th><th>Synced Headers</th><th>Synced Blocks</th></tr>
+      </thead>
+      <tbody>
+        {% for p in peers %}
+        <tr>
+          <td class="mono">{{ p.addr }}</td>
+          <td>{% if p.inbound %}<span class="badge">In</span>{% else %}<span class="badge badge-green">Out</span>{% endif %}</td>
+          <td class="mono">{{ p.subver | default('?') }}</td>
+          <td>{{ p.synced_headers | default('-') }}</td>
+          <td>{{ p.synced_blocks | default('-') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Known Network Nodes -->
+{% if crawled_nodes %}
+<section class="panel">
+  <div class="panel-header">
+    <h2>Known Network Nodes</h2>
+    <span class="muted" style="font-size:.8rem">{{ crawled_nodes | length }} node{{ 's' if crawled_nodes | length != 1 else '' }} discovered by P2P crawler</span>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>IP : Port</th><th>Sub-version</th><th>Protocol</th><th>Height</th><th>Last Seen</th></tr>
+      </thead>
+      <tbody>
+        {% for n in crawled_nodes %}
+        <tr>
+          <td class="mono">{{ n.ip }}:{{ n.port }}</td>
+          <td class="mono" style="font-size:.78rem">{{ n.subversion | default('—') }}</td>
+          <td>{{ n.protocol if n.protocol else '—' }}</td>
+          <td>{{ n.height | fmt_num if n.height else '—' }}</td>
+          <td class="muted" style="font-size:.78rem">{{ n.last_seen | ago if n.last_seen else 'pending' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<!-- Hashrate / Difficulty chart -->
+{% if diff_history %}
+<section class="panel">
+  <div class="panel-header"><h2>Hashrate (last {{ diff_history | length }} blocks)</h2></div>
+  <canvas id="hrChart" height="80"></canvas>
+</section>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+// ── Peer Map ──────────────────────────────────────────────────────────────────
+const mapPeers    = {{ map_peers    | tojson }};
+const mapCrawled  = {{ map_crawled  | tojson }};
+const myGeo       = {{ my_geo       | tojson }};
+const myIp        = {{ my_ip        | tojson }};
+
+(function() {
+  const mapEl = document.getElementById('peerMap');
+  if (!mapEl) return;
+
+  // Override Leaflet popup styles to match explorer theme
+  const s = document.createElement('style');
+  s.textContent = [
+    '.leaflet-popup-content-wrapper{background:#071f40;border:1px solid rgba(0,158,220,.35);color:#e8f0f8;border-radius:8px;box-shadow:0 4px 24px rgba(0,0,0,.5)}',
+    '.leaflet-popup-tip{background:#071f40}',
+    '.leaflet-popup-content{margin:10px 14px;font-size:.83rem;line-height:1.55}',
+    '.leaflet-popup-content code{font-family:"JetBrains Mono",monospace;font-size:.75rem;color:#56bcec}',
+    '.leaflet-popup-close-button{color:#5889b0!important}',
+    '.leaflet-container{background:#041E42;font-family:"Inter",sans-serif}',
+    '.leaflet-bar a{background:#071f40;color:#e8f0f8;border-color:rgba(0,158,220,.25)}',
+    '.leaflet-bar a:hover{background:#0a2a55}',
+  ].join('');
+  document.head.appendChild(s);
+
+  const map = L.map('peerMap', { zoomControl: true, attributionControl: false });
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 18,
+    subdomains: 'abcd',
+  }).addTo(map);
+  L.control.attribution({ prefix: '© CartoDB · © OSM' }).addTo(map);
+
+  const makeIcon = (color, size) => L.divIcon({
+    className: '',
+    html: `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${color};border:2px solid rgba(255,255,255,.7);box-shadow:0 0 10px ${color}88"></div>`,
+    iconSize:   [size, size],
+    iconAnchor: [size/2, size/2],
+    popupAnchor:[0, -size/2],
+  });
+
+  const bounds = [];
+
+  // Our node
+  if (myGeo && myGeo.lat && myGeo.lon) {
+    L.marker([myGeo.lat, myGeo.lon], { icon: makeIcon('#009EDC', 16), zIndexOffset: 1000 })
+      .addTo(map)
+      .bindPopup(
+        `<b style="color:#009EDC">&#9679; Your Node</b><br>` +
+        `<code>${myIp}:17020</code><br>` +
+        `${myGeo.city ? myGeo.city + ', ' : ''}${myGeo.country || ''}`
+      );
+    bounds.push([myGeo.lat, myGeo.lon]);
+  }
+
+  // Peers
+  mapPeers.forEach(p => {
+    const color = p.inbound ? '#56bcec' : '#00dc82';
+    L.marker([p.lat, p.lon], { icon: makeIcon(color, 11) })
+      .addTo(map)
+      .bindPopup(
+        `<b style="color:${color}">${p.inbound ? '&#8592; Inbound' : '&#8594; Outbound'}</b><br>` +
+        `<code>${p.addr}</code><br>` +
+        `${p.city ? p.city + ', ' : ''}${p.country}<br>` +
+        `<span style="color:#5889b0;font-size:.75rem">${p.isp}</span><br>` +
+        `<span style="color:#5889b0;font-size:.72rem">${p.subver}</span>`
+      );
+    bounds.push([p.lat, p.lon]);
+    // Connection line from our node
+    if (myGeo && myGeo.lat && myGeo.lon) {
+      L.polyline(
+        [[myGeo.lat, myGeo.lon], [p.lat, p.lon]],
+        { color, weight: 1.5, opacity: 0.45, dashArray: p.inbound ? '5 5' : null }
+      ).addTo(map);
+    }
+  });
+
+  // Crawled / discovered nodes (amber markers, no connection lines)
+  mapCrawled.forEach(n => {
+    const alreadyDirect = mapPeers.some(p => p.ip === n.ip);
+    const color = '#f5a623';
+    const marker = L.marker([n.lat, n.lon], { icon: makeIcon(color, alreadyDirect ? 0 : 9), zIndexOffset: 500 });
+    if (!alreadyDirect) {
+      marker.addTo(map)
+        .bindPopup(
+          <b style="color:">&#9675; Known Node</b><br> +
+          <code>:</code><br> +
+          ${n.city ? n.city + ', ' : ''}<br> +
+          <span style="color:#5889b0;font-size:.75rem"></span><br> +
+          <span style="color:#5889b0;font-size:.72rem"></span><br> +
+          <span style="color:#5889b0;font-size:.72rem">Height: </span>
+        );
+      bounds.push([n.lat, n.lon]);
+    }
+  });
+
+  if (bounds.length > 1) {
+    map.fitBounds(bounds, { padding: [40, 40] });
+  } else if (bounds.length === 1) {
+    map.setView(bounds[0], 4);
+  } else {
+    map.setView([20, 0], 2);
+  }
+})();
+
+// ── Hashrate chart ────────────────────────────────────────────────────────────
+const diffHistory = {{ diff_history | tojson }};
+if (diffHistory.length) {
+  const labels = diffHistory.map(d => d.height);
+  const hrData  = diffHistory.map(d => d.hashrate / 1e9);
+
+  new Chart(document.getElementById('hrChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'Hashrate (GH/s)',
+        data: hrData,
+        borderColor: '#009EDC',
+        backgroundColor: 'rgba(0,158,220,0.08)',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.3,
+        fill: true,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#e8f0f8' } } },
+      scales: {
+        x: { ticks: { color: '#5889b0', maxTicksLimit: 10 }, grid: { color: 'rgba(0,158,220,.08)' } },
+        y: { ticks: { color: '#5889b0' }, grid: { color: 'rgba(0,158,220,.08)' } }
+      }
+    }
+  });
+}
+</script>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Rich List — Top 100{% endblock %}
+{% block content %}
+<h1 class="page-title">Rich List <span class="muted">— Top 100 Addresses</span></h1>
+
+{% if not indexer_status.synced %}
+<div class="alert alert-info">
+  Indexer syncing: block {{ "{:,}".format(indexer_status.indexed) }} / {{ "{:,}".format(indexer_status.tip) }}
+  ({{ indexer_status.progress_pct }}%) — balances are partial until sync completes.
+</div>
+{% endif %}
+
+<section class="panel">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Address</th>
+          <th>Balance (NYC)</th>
+          <th>% of Supply</th>
+          <th>Transactions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td class="muted">{{ e.rank }}</td>
+          <td><a href="/address/{{ e.address }}" class="mono">{{ e.address }}</a></td>
+          <td class="accent">{{ "{:,.8f}".format(e.balance_nyc) }}</td>
+          <td>
+            <div class="bar-wrap">
+              <div class="bar" style="width:{{ [e.pct * 10, 100] | min }}%"></div>
+              <span>{{ "%.6f%%"|format(e.pct) }}</span>
+            </div>
+          </td>
+          <td>{{ "{:,}".format(e.tx_count) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="muted center">
+          No data yet — indexer is building the UTXO database.
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

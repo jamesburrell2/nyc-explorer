@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}NYC Explorer{% endblock %} | NewYorkCoin Block Explorer</title>
+  <meta name="description" content="{% block meta_description %}NewYorkCoin (NYC) block explorer — blocks, transactions, addresses, network stats and rich list.{% endblock %}">
+  <link rel="icon" href="/static/img/nyc-icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/static/img/nyc-logo.png">
+  <meta property="og:image" content="https://explorer.paywith.nyc/static/img/nyc-logo.png">
+  <meta property="og:title" content="NewYorkCoin Block Explorer">
+  <meta property="og:description" content="NewYorkCoin (NYC) block explorer — blocks, transactions, addresses, network stats.">
+  <meta property="og:url" content="https://explorer.paywith.nyc">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a href="/" class="logo">
+      <img src="/static/img/nyc-logo.svg" alt="NYC" class="logo-img" onerror="this.style.display='none'">
+      <span class="logo-text">NYC <span class="logo-sub">Explorer</span></span>
+    </a>
+    <form class="search-form" action="/search" method="get" autocomplete="off">
+      <input type="text" name="q" class="search-input"
+             placeholder="Search by block height, block hash, txid or address…"
+             spellcheck="false">
+      <button type="submit" class="search-btn">&#128269;</button>
+    </form>
+    <nav class="main-nav">
+      <a href="/">Home</a>
+      <a href="/blocks">Blocks</a>
+      <a href="/network">Network</a>
+      <a href="/richlist">Rich List</a>
+      <a href="/extraction">Extraction</a>
+      <a href="/markets">Markets</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container main-content">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <span>&copy; 2026 <a href="https://paywith.nyc" target="_blank">NewYorkCoin</a> &middot; <a href="https://paywith.nyc" target="_blank">paywith.nyc</a></span>
+    <span class="footer-links">
+      <a href="/api/stats" target="_blank">JSON API</a>
+      &middot;
+      <a href="https://github.com/jamesburrell2/newyorkcoin_v2" target="_blank">GitHub</a>
+    </span>
+  </div>
+</footer>
+
+<script src="/static/js/explorer.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

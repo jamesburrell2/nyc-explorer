@@ -1,0 +1,23 @@
+[Unit]
+Description=NewYorkCoin Block Explorer
+After=network.target newyorkcoin.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/nyc-explorer
+ExecStart=/opt/nyc-explorer/venv/bin/uvicorn main:app --host 127.0.0.1 --port 8005 --workers 2
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nyc-explorer
+Environment=PYTHONUNBUFFERED=1
+
+# State directory
+RuntimeDirectory=nyc-explorer
+StateDirectory=nyc-explorer
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Markets{% endblock %}
+{% block content %}
+<h1 class="page-title">Markets</h1>
+
+{% if market_error %}
+<div class="alert alert-warn">{{ market_error }}</div>
+{% endif %}
+
+{% if coin %}
+{% set md = coin.market_data %}
+<section class="stats-banner">
+  <div class="stat-card">
+    <div class="stat-label">USD Price</div>
+    <div class="stat-value accent">${{ "%.8f"|format(md.current_price.usd) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">BTC Price</div>
+    <div class="stat-value">{{ "%.10f"|format(md.current_price.btc) }} BTC</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">24h Change</div>
+    <div class="stat-value {% if md.price_change_percentage_24h >= 0 %}positive{% else %}negative{% endif %}">
+      {{ "%+.2f%%"|format(md.price_change_percentage_24h) }}
+    </div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Market Cap</div>
+    <div class="stat-value">${{ "{:,.0f}".format(md.market_cap.usd | default(0)) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">24h Volume</div>
+    <div class="stat-value">${{ "{:,.0f}".format(md.total_volume.usd | default(0)) }}</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Circulating Supply</div>
+    <div class="stat-value">{{ "{:,.0f}".format(md.circulating_supply | default(0)) }} NYC</div>
+  </div>
+</section>
+
+{% if chart %}
+<section class="panel">
+  <div class="panel-header"><h2>Price (USD) — Last 30 Days</h2></div>
+  <canvas id="priceChart" height="80"></canvas>
+</section>
+{% endif %}
+
+{% if coin.tickers %}
+<section class="panel">
+  <div class="panel-header"><h2>Exchange Listings</h2></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Exchange</th><th>Pair</th><th>Price (USD)</th><th>Volume (24h)</th><th>Trust</th></tr></thead>
+      <tbody>
+        {% for t in coin.tickers[:20] %}
+        <tr>
+          <td>{{ t.market.name }}</td>
+          <td class="mono">{{ t.base }}/{{ t.target }}</td>
+          <td>${{ "%.8f"|format(t.converted_last.usd | default(0)) }}</td>
+          <td>${{ "{:,.0f}".format(t.converted_volume.usd | default(0)) }}</td>
+          <td>{{ t.trust_score | default('?') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% else %}
+<div class="alert alert-info">
+  NewYorkCoin market data is not currently available from CoinGecko.
+  <br>Check <a href="https://www.coingecko.com/en/coins/newyorkcoin" target="_blank">CoinGecko</a>
+  or <a href="https://coinmarketcap.com/currencies/newyorkcoin/" target="_blank">CoinMarketCap</a>.
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if chart %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const priceData = {{ chart | tojson }};
+new Chart(document.getElementById('priceChart'), {
+  type: 'line',
+  data: {
+    labels: priceData.map(p => new Date(p[0]).toLocaleDateString()),
+    datasets: [{
+      label: 'NYC/USD',
+      data: priceData.map(p => p[1]),
+      borderColor: '#FFD700',
+      backgroundColor: 'rgba(255,215,0,0.08)',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.3,
+      fill: true,
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: { legend: { labels: { color: '#ccc' } } },
+    scales: {
+      x: { ticks: { color: '#888', maxTicksLimit: 8 }, grid: { color: '#222' } },
+      y: { ticks: { color: '#888' }, grid: { color: '#222' } }
+    }
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

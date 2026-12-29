@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Not Found{% endblock %}
+{% block content %}
+<div class="error-page">
+  <div class="error-code">404</div>
+  <div class="error-msg">{{ detail | default("Page not found") }}</div>
+  <a href="/" class="btn-link">&larr; Back to Explorer</a>
+</div>
+{% endblock %}
