@@ -126,7 +126,7 @@
       </tbody>
     </table>
   </div>
-  <p class="muted" style="padding:.75rem 1rem;font-size:.8rem">Nodes behind a firewall can only be seen while they are connected to our own node, so the network may be larger than this list.</p>
+  <p class="muted" style="padding:.75rem 1rem;font-size:.8rem">Nodes behind a firewall are harder to detect, so the network may be larger than this list.</p>
 </section>
 
 <!-- Hashrate / Difficulty chart -->
@@ -188,11 +188,10 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c =>
   mapNodes.forEach(n => {
     const color = !n.online ? '#8a94a6' : n.listening ? '#00dc82' : '#56bcec';
     const status = !n.online ? 'Offline now' : n.listening ? 'Accepts connections' : 'Behind a firewall';
-    const peer = n.peer ? ', connected to our node' : '';
     L.marker([n.lat, n.lon], { icon: makeIcon(color, 11) })
       .addTo(map)
       .bindPopup(
-        `<b style="color:${color}">${status}${peer}</b><br>` +
+        `<b style="color:${color}">${status}</b><br>` +
         `<code>${esc(n.ip)}</code><br>` +
         `${esc([n.city, n.country].filter(Boolean).join(', '))}<br>` +
         `<span style="color:#5889b0;font-size:.75rem">${esc(n.isp)}</span><br>` +
