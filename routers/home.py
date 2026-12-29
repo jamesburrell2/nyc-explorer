@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 
 from clients import rpc
 from pages import templates
+from txview import latest_transactions
 
 router = APIRouter()
 
@@ -23,5 +24,6 @@ async def home(request: Request):
             "mining": mining,
             "mempool": mempool,
             "blocks": blocks,
+            "txs": await latest_transactions(blocks),
         },
     )

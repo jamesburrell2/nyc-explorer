@@ -311,3 +311,6 @@ a:hover { text-decoration: underline; }
 .op-search .search-input { flex: 1; min-width: 0; }
 .op-data { overflow-wrap: anywhere; min-width: 14rem; }
 .op-data .mono { font-size: 0.75rem; }
+
+.amount-in { color: var(--green); }
+.amount-out { color: #ff8a80; }

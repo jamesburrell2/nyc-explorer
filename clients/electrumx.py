@@ -97,26 +97,41 @@ class ElectrumXClient:
         if not self._connected or self._writer is None or self._writer.is_closing():
             await self.connect()
 
-    async def call(self, method: str, params: list) -> Any:
+    async def call_many(self, calls: list[tuple[str, list]]) -> list[Any]:
+        """Send requests together. Results are in order; a refused one is an ElectrumXError.
+
+        ElectrumX may hold each request back for a second, so asking one by one adds up.
+        """
         async with self._lock:
             await self._ensure_connected()
-            self._id += 1
-            request = json.dumps({"id": self._id, "method": method, "params": params})
+            ids = range(self._id + 1, self._id + 1 + len(calls))
+            self._id += len(calls)
+            lines = [json.dumps({"id": i, "method": m, "params": p}) + "\n" for i, (m, p) in zip(ids, calls)]
+            replies: dict[int, dict] = {}
             try:
                 assert self._writer and self._reader
-                self._writer.write((request + "\n").encode())
+                self._writer.write("".join(lines).encode())
                 await self._writer.drain()
-                line = await asyncio.wait_for(self._reader.readline(), timeout=10.0)
-                response = json.loads(line)
-            except Exception as exc:
+                async with asyncio.timeout(10.0):
+                    while len(replies) < len(calls):
+                        reply = json.loads(await self._reader.readline())
+                        if reply.get("id") in ids:
+                            replies[reply["id"]] = reply
+            except BaseException as exc:
+                # Also when cancelled: late replies must not reach the next caller.
                 self._connected = False
                 if self._writer:
                     self._writer.close()
-                raise ElectrumXUnavailable(str(exc)) from exc
+                if isinstance(exc, Exception):
+                    raise ElectrumXUnavailable(str(exc)) from exc
+                raise
+        return [ElectrumXError(r["error"]) if (r := replies[i]).get("error") else r["result"] for i in ids]
 
-            if response.get("error"):
-                raise ElectrumXError(response["error"])
-            return response["result"]
+    async def call(self, method: str, params: list) -> Any:
+        [result] = await self.call_many([(method, params)])
+        if isinstance(result, ElectrumXError):
+            raise result
+        return result
 
     async def close(self) -> None:
         if self._writer:
@@ -165,13 +180,6 @@ async def get_history(address: str) -> list[dict]:
     return await client.call("blockchain.scripthash.get_history", [scripthash])
 
 
-async def get_unspent(address: str) -> list[dict]:
-    """Returns [{"tx_hash": ..., "tx_pos": ..., "value": ..., "height": ...}, ...]."""
-    client = await get_client()
-    scripthash = address_to_scripthash(address)
-    return await client.call("blockchain.scripthash.listunspent", [scripthash])
-
-
 async def get_transaction(txid: str) -> str:
     """Returns raw hex transaction."""
     client = await get_client()
@@ -196,3 +204,14 @@ async def is_available() -> bool:
         return False
     except Exception:
         return False
+
+
+async def get_address(address: str) -> list[Any]:
+    """Balance, history and unspent outputs. Each may be an ElectrumXError instead."""
+    client = await get_client()
+    params = [address_to_scripthash(address)]
+    return await client.call_many([
+        ("blockchain.scripthash.get_balance", params),
+        ("blockchain.scripthash.get_history", params),
+        ("blockchain.scripthash.listunspent", params),
+    ])

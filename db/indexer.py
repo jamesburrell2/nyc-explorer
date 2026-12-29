@@ -43,6 +43,11 @@ async def catch_up(db) -> int:
     return added
 
 
+def retry_delay(failures: int) -> int:
+    """Seconds to the next check. Kept short, as a node restart takes minutes."""
+    return min(POLL_SECONDS * 2 ** min(failures, 10), 30)
+
+
 async def run_indexer() -> None:
     db = await asyncio.to_thread(store.connect, settings.DB_PATH)
     failures = 0
@@ -58,7 +63,7 @@ async def run_indexer() -> None:
             except Exception:
                 failures += 1
                 logger.exception("Indexer failed, trying again")
-            await asyncio.sleep(min(POLL_SECONDS * 2 ** failures, 300))
+            await asyncio.sleep(retry_delay(failures))
     finally:
         db.close()
 

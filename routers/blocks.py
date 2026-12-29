@@ -4,6 +4,7 @@ from fastapi.responses import HTMLResponse
 
 from clients import rpc
 from pages import clamp, is_hash, templates
+from txview import miner_address
 
 router = APIRouter()
 
@@ -47,9 +48,17 @@ async def block_detail(request: Request, identifier: str):
     tip = await rpc.getblockcount()
     confirmations = tip - block["height"] + 1
 
+    try:
+        stats = await rpc.call("getblockstats", block["hash"], ["subsidy", "totalfee", "total_out"])
+    except rpc.RPCError:
+        stats = None  # not available for the first block
+    miner = miner_address([bytes.fromhex(v["scriptPubKey"]["hex"]) for v in block["tx"][0]["vout"]])
+
     return templates.TemplateResponse(
         request, "block.html",
         {"block": block,
+            "stats": stats,
+            "miner": miner,
             "confirmations": confirmations,
             "tip": tip,
         },

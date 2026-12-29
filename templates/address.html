@@ -53,7 +53,7 @@
   <div class="table-wrap">
     <table class="data-table">
       <thead>
-        <tr><th>TXID</th><th>Height</th><th>Time</th></tr>
+        <tr><th>TXID</th><th>Height</th><th>Time</th><th>Amount (NYC)</th></tr>
       </thead>
       <tbody>
         {% for h in history %}
@@ -69,6 +69,7 @@
             <span class="ts" data-ts="{{ h.time }}">{{ h.time }}</span>
             {% else %}&mdash;{% endif %}
           </td>
+          <td>{% if h.change_sat is none %}<span class="muted">&mdash;</span>{% else %}<span class="{{ 'amount-in' if h.change_sat >= 0 else 'amount-out' }}">{{ '+' if h.change_sat > 0 }}{{ h.change_sat | nyc }}</span>{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>

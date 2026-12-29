@@ -2,6 +2,7 @@
 {% block title %}NewYorkCoin Block Explorer{% endblock %}
 
 {% block content %}
+<div id="live">
 <!-- ── Network Stats Banner ─────────────────────────────────────────────── -->
 <section class="stats-banner">
   <div class="stat-card">
@@ -28,7 +29,7 @@
   </div>
   <div class="stat-card">
     <div class="stat-label">Sync</div>
-    <div class="stat-value">{{ "%.1f%%"|format(blockchain.verificationprogress * 100) }}</div>
+    <div class="stat-value">{{ "%.1f%%"|format(100 * blockchain.blocks / [blockchain.headers, 1]|max) }}</div>
   </div>
   <div class="stat-card">
     <div class="stat-label">Chain</div>
@@ -69,12 +70,49 @@
     </table>
   </div>
 </section>
+
+<!-- ── Latest Transactions ─────────────────────────────────────────────── -->
+<section class="panel">
+  <div class="panel-header"><h2>Latest Transactions</h2></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Transaction</th><th>Age</th><th>Amount (NYC)</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for t in txs %}
+        <tr>
+          <td><a href="/tx/{{ t.txid }}" class="mono truncate">{{ t.txid[:24] }}&hellip;</a></td>
+          <td class="age" data-ts="{{ t.time }}">{{ t.time }}</td>
+          <td class="accent">{{ t.amount_sat | nyc }}</td>
+          <td>{% if t.height %}<a href="/block/{{ t.height }}" class="badge badge-green">Block {{ t.height | fmt_num }}</a>{% else %}<span class="badge badge-warn">Unconfirmed</span>{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted center">No payments in the last 10 blocks.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-document.querySelectorAll('.age[data-ts]').forEach(el => {
+const showAges = () => document.querySelectorAll('.age[data-ts]').forEach(el => {
   el.textContent = relativeTime(parseInt(el.dataset.ts));
 });
+showAges();
+
+// Refresh the figures, blocks and transactions while the page is in view.
+setInterval(async () => {
+  if (document.hidden) return;
+  try {
+    const reply = await fetch('/');
+    if (reply.ok) {
+      const page = new DOMParser().parseFromString(await reply.text(), 'text/html');
+      document.getElementById('live').replaceWith(page.getElementById('live'));
+    }
+  } catch { /* offline for a moment: keep what is shown and try again */ }
+  showAges();
+}, 15000);
 </script>
 {% endblock %}
